@@ -1,0 +1,90 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.Configuration;
+using WorkoutJournal.Api.Auth;
+using WorkoutJournal.Api.Services;
+
+namespace WorkoutJournal.Api.Functions;
+
+public sealed record SetBody(int Reps, double WeightKg);
+public sealed record StartBody(string? TemplateId);
+public sealed record PositionBody(int CurrentExercise, int CurrentSet);
+
+public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
+{
+    private string RequiredRole => config["REQUIRED_ROLE"] ?? "athlete";
+
+    private async Task<IActionResult> Run(HttpRequest req, Func<string, Task<IActionResult>> action)
+    {
+        var principal = ClientPrincipal.Parse(req.Headers[ClientPrincipal.HeaderName].FirstOrDefault());
+        if (principal is null) return new UnauthorizedResult();
+        if (!principal.IsInRole(RequiredRole)) return new ObjectResult(new { error = "Forbidden" }) { StatusCode = 403 };
+        try
+        {
+            return await action(principal.UserId);
+        }
+        catch (DomainException e)
+        {
+            return new ObjectResult(new { error = e.Message }) { StatusCode = e.Status };
+        }
+    }
+
+    private static async Task<T?> Body<T>(HttpRequest req, CancellationToken ct) where T : class
+    {
+        try { return await req.ReadFromJsonAsync<T>(ct); }
+        catch (System.Text.Json.JsonException) { throw new DomainException(400, "Invalid JSON body."); }
+    }
+
+    [Function("Me")]
+    public Task<IActionResult> Me([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "me")] HttpRequest req) =>
+        Run(req, _ =>
+        {
+            var p = ClientPrincipal.Parse(req.Headers[ClientPrincipal.HeaderName].FirstOrDefault())!;
+            return Task.FromResult<IActionResult>(new OkObjectResult(new { name = p.UserDetails }));
+        });
+
+    [Function("Templates")]
+    public Task<IActionResult> Templates([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "templates")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.GetTemplatesAsync(u, ct)));
+
+    [Function("ActiveWorkout")]
+    public Task<IActionResult> Active([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "workouts/active")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u => await svc.GetActiveAsync(u, ct) is { } v ? new OkObjectResult(v) : new NoContentResult());
+
+    [Function("StartWorkout")]
+    public Task<IActionResult> Start([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "workouts")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u =>
+        {
+            var b = await Body<StartBody>(req, ct);
+            return new ObjectResult(await svc.StartAsync(u, b?.TemplateId, ct)) { StatusCode = 201 };
+        });
+
+    [Function("LogSet")]
+    public Task<IActionResult> LogSet([HttpTrigger(AuthorizationLevel.Anonymous, "put", Route = "workouts/{id}/sets/{exercise:int}/{set:int}")] HttpRequest req,
+        string id, int exercise, int set, CancellationToken ct) =>
+        Run(req, async u =>
+        {
+            var b = await Body<SetBody>(req, ct) ?? throw new DomainException(400, "Body required.");
+            return new OkObjectResult(await svc.LogSetAsync(u, id, exercise, set, b.Reps, b.WeightKg, ct));
+        });
+
+    [Function("SetPosition")]
+    public Task<IActionResult> Position([HttpTrigger(AuthorizationLevel.Anonymous, "patch", Route = "workouts/{id}")] HttpRequest req,
+        string id, CancellationToken ct) =>
+        Run(req, async u =>
+        {
+            var b = await Body<PositionBody>(req, ct) ?? throw new DomainException(400, "Body required.");
+            return new OkObjectResult(await svc.SetPositionAsync(u, id, b.CurrentExercise, b.CurrentSet, ct));
+        });
+
+    [Function("FinishWorkout")]
+    public Task<IActionResult> Finish([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "workouts/{id}/finish")] HttpRequest req,
+        string id, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.FinishAsync(u, id, ct)));
+
+    [Function("CloseWorkout")]
+    public Task<IActionResult> Close([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "workouts/{id}/close")] HttpRequest req,
+        string id, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.CloseAsync(u, id, ct)));
+}

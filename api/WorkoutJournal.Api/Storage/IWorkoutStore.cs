@@ -1,0 +1,12 @@
+namespace WorkoutJournal.Api.Storage;
+
+public interface IWorkoutStore
+{
+    Task<Workout?> GetActiveAsync(string userId, CancellationToken ct);
+    Task<Workout?> GetAsync(string userId, string workoutId, CancellationToken ct);
+    Task<Workout?> GetLastFinishedAsync(string userId, CancellationToken ct);
+    Task CreateAsync(string userId, Workout workout, CancellationToken ct);
+    Task UpdateAsync(string userId, Workout workout, CancellationToken ct);
+    Task<IReadOnlyList<SetLog>> GetSetsAsync(string userId, string workoutId, CancellationToken ct);
+    Task UpsertSetAsync(string userId, string workoutId, SetLog set, CancellationToken ct);
+}

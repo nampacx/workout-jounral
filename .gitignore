@@ -1,0 +1,11 @@
+bin/
+obj/
+node_modules/
+dist/
+.azure/
+*.user
+.vs/
+local.settings.json.bak
+__azurite*
+__blobstorage__
+__queuestorage__

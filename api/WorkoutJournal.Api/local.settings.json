@@ -1,0 +1,9 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
+    "TABLE_STORAGE_CONNECTION": "UseDevelopmentStorage=true",
+    "REQUIRED_ROLE": "athlete"
+  }
+}

@@ -1,0 +1,36 @@
+import type { SetLog, Templates, Workout, WorkoutView } from './types';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    credentials: 'same-origin',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    // Session expired: let SWA send us through Entra again.
+    window.location.href = `/.auth/login/aad?post_login_redirect_uri=${encodeURIComponent(location.pathname)}`;
+    throw new ApiError(401, 'Signed out');
+  }
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`);
+  return data as T;
+}
+
+export const api = {
+  me: () => call<{ name: string }>('GET', '/me') as Promise<{ name: string }>,
+  templates: () => call<Templates>('GET', '/templates') as Promise<Templates>,
+  active: () => call<WorkoutView>('GET', '/workouts/active'),
+  start: (templateId: string) => call<WorkoutView>('POST', '/workouts', { templateId }) as Promise<WorkoutView>,
+  logSet: (id: string, exercise: number, set: number, reps: number, weightKg: number) =>
+    call<SetLog>('PUT', `/workouts/${id}/sets/${exercise}/${set}`, { reps, weightKg }) as Promise<SetLog>,
+  position: (id: string, currentExercise: number, currentSet: number) =>
+    call<Workout>('PATCH', `/workouts/${id}`, { currentExercise, currentSet }) as Promise<Workout>,
+  finish: (id: string) => call<WorkoutView>('POST', `/workouts/${id}/finish`) as Promise<WorkoutView>,
+  close: (id: string) => call<WorkoutView>('POST', `/workouts/${id}/close`) as Promise<WorkoutView>,
+};

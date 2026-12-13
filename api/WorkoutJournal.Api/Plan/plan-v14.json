@@ -1,0 +1,32 @@
+{
+  "version": "v14",
+  "days": [
+    { "id": "day1", "name": "Chest", "title": "Day 1 – Chest", "exercises": [
+      { "name": "Flat Chest Press", "sets": 5, "repsMin": 4, "repsMax": 8, "restSeconds": 120 },
+      { "name": "Lateral Raises", "sets": 5, "repsMin": 15, "repsMax": 20, "restSeconds": 60 },
+      { "name": "Dips", "sets": 5, "repsMin": 6, "repsMax": 10, "restSeconds": 60 },
+      { "name": "Chest Fly", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60 } ] },
+    { "id": "day2", "name": "Deadlift", "title": "Day 2 – Deadlift", "exercises": [
+      { "name": "Deadlift", "sets": 5, "repsMin": 2, "repsMax": 4, "restSeconds": 120 },
+      { "name": "DB Pullover", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Pendlay Row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Preacher Curls", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 } ] },
+    { "id": "day3", "name": "Shoulder", "title": "Day 3 – Shoulder", "exercises": [
+      { "name": "Shoulder Press (DB, seated)", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 120 },
+      { "name": "Incline Bench Press", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Lateral Raises", "sets": 5, "repsMin": 15, "repsMax": 20, "restSeconds": 60 },
+      { "name": "Overhead DB Extension", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Incline DB Curl (bench 45–60°)", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60 } ] },
+    { "id": "day4", "name": "Legs", "title": "Day 4 – Legs", "exercises": [
+      { "name": "Back Squat", "sets": 5, "repsMin": 4, "repsMax": 6, "restSeconds": 120 },
+      { "name": "Romanian Deadlift", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Front Squat", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Crunches", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "EZ-Bar Curl (narrow grip)", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 } ] },
+    { "id": "day5", "name": "Back", "title": "Day 5 – Back", "exercises": [
+      { "name": "Chest Supported Row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Single Arm Row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "Rear Delt Fly", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
+      { "name": "EZ-Bar Curl (wide grip)", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60 } ] }
+  ]
+}

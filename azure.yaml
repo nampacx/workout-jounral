@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+name: workout-journal
+metadata:
+  template: workout-journal@0.1.0
+
+services:
+  api:
+    project: ./api/WorkoutJournal.Api
+    language: dotnet
+    host: function
+  web:
+    project: ./web
+    language: ts
+    host: staticwebapp
+    dist: dist
+    hooks:
+      prebuild:
+        shell: sh
+        run: npm ci
+      # `npm run build` (run by azd) renders dist/staticwebapp.config.json using AZURE_TENANT_ID.
+
+hooks:
+  postprovision:
+    shell: sh
+    run: ./hooks/postprovision.sh
+    continueOnError: false

@@ -1,0 +1,102 @@
+using Azure;
+using Azure.Data.Tables;
+
+namespace WorkoutJournal.Api.Storage;
+
+/// <summary>
+/// Workouts: PK=userId, RK=inverted start ticks (newest first).
+/// SetLogs:  PK=userId|workoutId, RK=EE-SS.
+/// The user id always comes from the authenticated principal, never from request input.
+/// </summary>
+public sealed class TableWorkoutStore : IWorkoutStore
+{
+    private readonly TableClient _workouts;
+    private readonly TableClient _sets;
+
+    public TableWorkoutStore(TableServiceClient service)
+    {
+        _workouts = service.GetTableClient("Workouts");
+        _sets = service.GetTableClient("SetLogs");
+    }
+
+    public async Task EnsureTablesAsync(CancellationToken ct = default)
+    {
+        await _workouts.CreateIfNotExistsAsync(ct);
+        await _sets.CreateIfNotExistsAsync(ct);
+    }
+
+    private static string WorkoutRowKey(DateTimeOffset started) =>
+        (DateTime.MaxValue.Ticks - started.UtcTicks).ToString("D19");
+
+    private static string SetPartition(string userId, string workoutId) => $"{userId}|{workoutId}";
+
+    private static TableEntity ToEntity(string userId, Workout w) => new(userId, WorkoutRowKey(w.StartedAtUtc))
+    {
+        ["WorkoutId"] = w.Id,
+        ["TemplateId"] = w.TemplateId,
+        ["TemplateName"] = w.TemplateName,
+        ["StartedAtUtc"] = w.StartedAtUtc,
+        ["EndedAtUtc"] = w.EndedAtUtc,
+        ["Status"] = w.Status,
+        ["EndedBy"] = w.EndedBy,
+        ["CurrentExercise"] = w.CurrentExercise,
+        ["CurrentSet"] = w.CurrentSet,
+    };
+
+    private static Workout FromEntity(TableEntity e) => new(
+        e.GetString("WorkoutId"),
+        e.GetString("TemplateId"),
+        e.GetString("TemplateName"),
+        e.GetDateTimeOffset("StartedAtUtc") ?? default,
+        e.GetDateTimeOffset("EndedAtUtc"),
+        e.GetString("Status"),
+        e.GetString("EndedBy"),
+        e.GetInt32("CurrentExercise") ?? 0,
+        e.GetInt32("CurrentSet") ?? 0);
+
+    private async Task<Workout?> FirstAsync(string filter, CancellationToken ct)
+    {
+        await foreach (var e in _workouts.QueryAsync<TableEntity>(filter, maxPerPage: 1, cancellationToken: ct))
+            return FromEntity(e);
+        return null;
+    }
+
+    private static string Pk(string userId) => $"PartitionKey eq '{Escape(userId)}'";
+    private static string Escape(string v) => v.Replace("'", "''");
+
+    public Task<Workout?> GetActiveAsync(string userId, CancellationToken ct) =>
+        FirstAsync($"{Pk(userId)} and Status eq '{WorkoutStatus.Active}'", ct);
+
+    public Task<Workout?> GetAsync(string userId, string workoutId, CancellationToken ct) =>
+        FirstAsync($"{Pk(userId)} and WorkoutId eq '{Escape(workoutId)}'", ct);
+
+    public Task<Workout?> GetLastFinishedAsync(string userId, CancellationToken ct) =>
+        FirstAsync($"{Pk(userId)} and Status eq '{WorkoutStatus.Finished}'", ct);
+
+    public async Task CreateAsync(string userId, Workout workout, CancellationToken ct) =>
+        await _workouts.AddEntityAsync(ToEntity(userId, workout), ct);
+
+    public async Task UpdateAsync(string userId, Workout workout, CancellationToken ct) =>
+        await _workouts.UpsertEntityAsync(ToEntity(userId, workout), TableUpdateMode.Replace, ct);
+
+    public async Task<IReadOnlyList<SetLog>> GetSetsAsync(string userId, string workoutId, CancellationToken ct)
+    {
+        var list = new List<SetLog>();
+        var pk = Escape(SetPartition(userId, workoutId));
+        await foreach (var e in _sets.QueryAsync<TableEntity>($"PartitionKey eq '{pk}'", cancellationToken: ct))
+            list.Add(new SetLog(
+                e.GetInt32("Exercise") ?? 0, e.GetInt32("Set") ?? 0, e.GetInt32("Reps") ?? 0,
+                e.GetDouble("WeightKg") ?? 0, e.GetDateTimeOffset("LoggedAtUtc") ?? default));
+        return list.OrderBy(s => s.Exercise).ThenBy(s => s.Set).ToList();
+    }
+
+    public async Task UpsertSetAsync(string userId, string workoutId, SetLog s, CancellationToken ct) =>
+        await _sets.UpsertEntityAsync(new TableEntity(SetPartition(userId, workoutId), $"{s.Exercise:00}-{s.Set:00}")
+        {
+            ["Exercise"] = s.Exercise,
+            ["Set"] = s.Set,
+            ["Reps"] = s.Reps,
+            ["WeightKg"] = s.WeightKg,
+            ["LoggedAtUtc"] = s.LoggedAtUtc,
+        }, TableUpdateMode.Replace, ct);
+}
