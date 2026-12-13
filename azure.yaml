@@ -3,6 +3,14 @@ name: workout-journal
 metadata:
   template: workout-journal@0.1.0
 
+# By default `azd up` packages services while provisioning is still running. The web build needs
+# AZURE_TENANT_ID (a provisioning output), so provision first, then deploy.
+workflows:
+  up:
+    steps:
+      - azd: provision
+      - azd: deploy --all
+
 services:
   api:
     project: ./api/WorkoutJournal.Api
@@ -15,12 +23,25 @@ services:
     dist: dist
     hooks:
       prebuild:
-        shell: sh
-        run: npm ci
+        windows:
+          shell: pwsh
+          run: npm ci
+        posix:
+          shell: sh
+          run: npm ci
       # `npm run build` (run by azd) renders dist/staticwebapp.config.json using AZURE_TENANT_ID.
 
 hooks:
   postprovision:
-    shell: sh
-    run: ./hooks/postprovision.sh
-    continueOnError: false
+    # On Windows, `bash` on PATH is often WSL (no az/azd there), so call Git Bash explicitly.
+    windows:
+      shell: pwsh
+      run: |
+        $bash = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) 'bin/bash.exe'
+        & $bash ./hooks/postprovision.sh
+        exit $LASTEXITCODE
+      continueOnError: false
+    posix:
+      shell: sh
+      run: ./hooks/postprovision.sh
+      continueOnError: false

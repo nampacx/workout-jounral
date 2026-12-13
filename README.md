@@ -28,7 +28,7 @@ A budget alert (default 15/month) is created for the resource group.
 - CSP and other security headers set via `staticwebapp.config.json`.
 
 ## Deploy
-Prerequisites: `azd`, `az` (logged in: `az login`), Node 20+, .NET 8 SDK, permission to create app registrations.
+Prerequisites: `azd`, `az` (logged in: `az login`), Node 20+, .NET 8 SDK, on Windows also PowerShell 7 and Git for Windows, permission to create app registrations.
 
 ```bash
 azd auth login
@@ -40,7 +40,8 @@ azd up
 ```
 
 `azd up` provisions the infra, runs `hooks/postprovision.sh` (creates the Entra app registration, stores the client
-secret in the SWA, prints a one-time **invitation link**), then deploys API and web.
+secret in the SWA, prints a one-time **invitation link**), then deploys API and web
+(provisioning runs first because the web build needs the `AZURE_TENANT_ID` output).
 **Open the invitation link once while signed in as that user** – this assigns the `athlete` role.
 Afterwards just open the app URL (`azd env get-value WEB_URI`).
 
@@ -59,7 +60,7 @@ cd api/WorkoutJournal.Api && func start
 cd web && npm ci && npm run dev          # or: npx @azure/static-web-apps-cli start http://localhost:5173 --api-location http://localhost:7071
 ```
 Tests: `cd api && dotnet test` (integration test uses Azurite on port 10002 if running) and `cd web && npm test`.
-Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (azd provides `AZURE_TENANT_ID` on deploy).
+Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (on deploy it comes from the provisioning output).
 
 ## API (all require role `athlete`)
 `GET /api/templates` · `GET /api/workouts/active` · `POST /api/workouts {templateId}` ·
