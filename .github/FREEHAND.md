@@ -13,6 +13,8 @@
 
 A repository collaborator with **write, maintain, or admin** access can apply the `freehand` label to an open issue, include `@freehand` in a newly opened issue's body, or post a new comment such as `@freehand fix this and add tests`. A comment can trigger work whether or not the label is present. For another attempt, remove and reapply the label or post another mention. Edited comments, pull requests, bots, closed issues and requests from users without write access are ignored. Each request starts a new run from the default branch and opens a new draft PR; it does not resume a previous PR. Requests for the same issue share an Actions concurrency group; GitHub may replace an older pending run when another is queued.
 
+After authorization, the workflow adds a 👀 reaction to the triggering comment (or the issue for label/new-issue requests) and posts a “FreeHand is working on this issue” comment with a run link. The reaction acknowledges receipt and remains after completion; the subsequent PR/no-change/failure comment reports the outcome. Notification failures are logged as warnings and do not stop the work.
+
 The workflow reports failures on the issue when possible; inspect the Actions run for details. CI runs on the PAT-authored branch/PR subject to repository settings. FreeHand has 30 minutes per run and the job has 45 minutes; slow integration tests may exceed this. Check the draft PR's summary and CI before marking it ready.
 
 ## Security

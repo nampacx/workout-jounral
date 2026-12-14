@@ -29,3 +29,48 @@ test('checks current actor permissions before allowing a request', async () => {
     assert.equal(outputs.allowed, ['write', 'maintain', 'admin'].includes(permission) ? 'true' : undefined);
   }
 });
+
+const acknowledge = require('./freehand-acknowledge.cjs');
+function notificationFixture(comment) {
+  const calls = [];
+  return {
+    calls,
+    context: { repo: { owner: 'o', repo: 'r' }, runId: 123, payload: { issue, ...(comment ? { comment } : {}) } },
+    github: { rest: {
+      reactions: {
+        createForIssue: async args => calls.push(['issueReaction', args]),
+        createForIssueComment: async args => calls.push(['commentReaction', args]),
+      },
+      issues: { createComment: async args => calls.push(['message', args]) },
+    } },
+    core: { warning: message => calls.push(['warning', message]) },
+  };
+}
+test('acknowledges label/new-issue requests on the issue with a run link', async () => {
+  const f = notificationFixture();
+  await acknowledge(f);
+  assert.deepEqual(f.calls[0], ['issueReaction', { owner: 'o', repo: 'r', issue_number: 12, content: 'eyes' }]);
+  assert.equal(f.calls[1][0], 'message');
+  assert.equal(f.calls[1][1].issue_number, 12);
+  assert.match(f.calls[1][1].body, /👀 FreeHand is working on this issue/);
+  assert.match(f.calls[1][1].body, /\/o\/r\/actions\/runs\/123/);
+});
+test('reacts to the triggering comment but posts the start message on the issue', async () => {
+  const f = notificationFixture({ id: 45 });
+  await acknowledge(f);
+  assert.deepEqual(f.calls[0], ['commentReaction', { owner: 'o', repo: 'r', comment_id: 45, content: 'eyes' }]);
+  assert.equal(f.calls[1][1].issue_number, 12);
+});
+test('still posts a start message when the reaction fails', async () => {
+  const f = notificationFixture();
+  f.github.rest.reactions.createForIssue = async () => { throw new Error('Forbidden'); };
+  await acknowledge(f);
+  assert.equal(f.calls[0][0], 'warning');
+  assert.equal(f.calls[1][0], 'message');
+});
+test('notification failures warn rather than stop the agent', async () => {
+  const f = notificationFixture();
+  f.github.rest.issues.createComment = async () => { throw new Error('Unavailable'); };
+  await assert.doesNotReject(() => acknowledge(f));
+  assert.equal(f.calls[1][0], 'warning');
+});
