@@ -28,7 +28,7 @@ A budget alert (default 15/month) is created for the resource group.
 - CSP and other security headers set via `staticwebapp.config.json`.
 
 ## Deploy
-Prerequisites: `azd`, `az` (logged in: `az login`), Node 20+, .NET 11 SDK, on Windows also PowerShell 7 and Git for Windows, permission to create app registrations.
+Prerequisites: `azd`, `az` (logged in: `az login`), Node 26 LTS, .NET 11 SDK, on Windows also PowerShell 7 and Git for Windows, permission to create app registrations.
 
 ```bash
 azd auth login
