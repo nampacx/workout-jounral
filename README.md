@@ -62,6 +62,19 @@ cd web && npm ci && npm run dev          # or: npx @azure/static-web-apps-cli st
 Tests: `dotnet restore api/WorkoutJournal.Api/WorkoutJournal.Api.csproj` then `cd api && dotnet test` (integration test uses Azurite on port 10002 if running) and `cd web && npm test`.
 Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (on deploy it comes from the provisioning output).
 
+## Monitoring
+The Functions host and .NET worker use OpenTelemetry and export to the existing Application Insights resource.
+Bicep supplies `APPLICATIONINSIGHTS_CONNECTION_STRING`; it controls the host and worker Azure Monitor exporters.
+Without it, the local worker starts without an Azure exporter; normal console logs remain available. Set it in the
+ignored `api/WorkoutJournal.Api/local.settings.json` to send local telemetry to a test resource. Never commit it.
+
+Worker logs, Functions traces, outgoing HTTP dependencies, and Azure SDK calls use the OpenTelemetry pipeline; the Functions host
+produces request/invocation telemetry. In Application Insights, check **Logs** (for example `traces`, `requests`, and
+`dependencies`) and correlate by operation ID after deployment. Logging levels still filter which messages are sent.
+The old `logging.applicationInsights` settings and its adaptive sampling no longer apply in OpenTelemetry host mode;
+review volume and configure OpenTelemetry sampling explicitly if needed (the Log Analytics daily cap remains in place).
+Enabling host OpenTelemetry also disables Azure portal log streaming. See the [Functions OpenTelemetry guide](https://learn.microsoft.com/azure/azure-functions/opentelemetry-howto).
+
 ## Deployment pipeline (GitHub Actions)
 `.github/workflows/deploy.yml` runs on every push to `main` (or manually): CI → **approval of the `production` environment** → `azd provision` → `azd deploy`.
 Login uses a federated credential (OIDC), no secrets are stored. One-time setup:

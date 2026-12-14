@@ -1,6 +1,5 @@
 using Azure.Data.Tables;
 using Azure.Identity;
-using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -8,11 +7,12 @@ using Microsoft.Extensions.Logging;
 using WorkoutJournal.Api.Plan;
 using WorkoutJournal.Api.Services;
 using WorkoutJournal.Api.Storage;
+using WorkoutJournal.Api.Telemetry;
 
 using Microsoft.Azure.Functions.Worker.Builder;
 var builder = FunctionsApplication.CreateBuilder(args);
 builder.ConfigureFunctionsWebApplication();
-builder.Services.AddApplicationInsightsTelemetryWorkerService().ConfigureFunctionsApplicationInsights();
+builder.Services.AddWorkoutTelemetry(builder.Configuration);
 
 builder.Services.AddSingleton(PlanCatalog.LoadEmbedded());
 builder.Services.AddSingleton(TimeProvider.System);
