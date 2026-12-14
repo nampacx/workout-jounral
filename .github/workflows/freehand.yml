@@ -22,7 +22,7 @@ jobs:
       github.event.sender.type == 'User' &&
       ((github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'freehand') ||
        (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.body, '@freehand')) ||
-       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@freehand')))
+       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@freehand') && !contains(github.event.comment.body, '<!-- freehand-generated -->')))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -99,10 +99,24 @@ jobs:
           Follow AGENTS.md. Make focused changes and add/run relevant tests (start Azurite for API integration tests).
           Do not change .github, commit, switch branches, push, create PRs, or merge anything.
           Do not access or print credentials. Leave changes in the working tree for the workflow to publish.
-          End with a concise summary of changes, test results, and any limitations.
+          If essential information is missing, do not modify files. End with exactly one final line formatted as:
+          FREEHAND_NEEDS_INPUT: <one concise question>
+          Otherwise, end with a concise summary of changes, test results, and any limitations.
           EOF_PROMPT
-      - name: Publish draft pull request
+      - name: Classify FreeHand outcome
+        id: outcome
         if: steps.request.outputs.allowed == 'true'
+        run: echo "status=$(node .github/scripts/freehand-outcome.cjs status "$RUNNER_TEMP/freehand-summary.md")" >> "$GITHUB_OUTPUT"
+      - name: Ask for required input
+        if: steps.request.outputs.allowed == 'true' && steps.outcome.outputs.status == 'needs-input'
+        env:
+          GH_TOKEN: ${{ secrets.FREEHAND_PAT }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          node .github/scripts/freehand-outcome.cjs comment "$RUNNER_TEMP/freehand-summary.md" > "$RUNNER_TEMP/freehand-input.md"
+          gh issue comment "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/freehand-input.md"
+      - name: Publish draft pull request
+        if: steps.request.outputs.allowed == 'true' && steps.outcome.outputs.status == 'complete'
         env:
           GH_TOKEN: ${{ secrets.FREEHAND_PAT }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}

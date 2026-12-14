@@ -16,6 +16,13 @@ test('rejects PRs, closed issues, bots, other labels, edits and near matches', (
     { action: 'labeled', label: { name: 'bug' } },
   ]) assert.equal(gate.isFreehandRequest('issues', { ...payload, ...change }), false);
 });
+test('rejects workflow-generated clarification comments to avoid a retry loop', () => {
+  assert.equal(gate.isFreehandRequest('issue_comment', {
+    ...payload,
+    action: 'created',
+    comment: { body: '<!-- freehand-generated -->\nReply with @freehand and your answer.' },
+  }), false);
+});
 test('checks current actor permissions before allowing a request', async () => {
   for (const permission of ['read', 'triage', 'write', 'maintain', 'admin']) {
     const outputs = {};
@@ -73,4 +80,25 @@ test('notification failures warn rather than stop the agent', async () => {
   f.github.rest.issues.createComment = async () => { throw new Error('Unavailable'); };
   await assert.doesNotReject(() => acknowledge(f));
   assert.equal(f.calls[1][0], 'warning');
+});
+
+const { parseOutcome, inputComment } = require('./freehand-outcome.cjs');
+test('classifies a final FreeHand input request', () => {
+  assert.deepEqual(
+    parseOutcome('I inspected the issue.\n\nFREEHAND_NEEDS_INPUT: Which API format should be supported?\n'),
+    { status: 'needs-input', question: 'Which API format should be supported?' },
+  );
+});
+test('does not mistake summaries or quoted marker text for an input request', () => {
+  assert.deepEqual(parseOutcome('Implemented it. Tests pass.\n'), { status: 'complete' });
+  assert.deepEqual(parseOutcome('FREEHAND_NEEDS_INPUT: sample marker\nThis is only documentation.\n'), { status: 'complete' });
+  assert.deepEqual(parseOutcome('  FREEHAND_NEEDS_INPUT: not at end-of-line column\n'), { status: 'complete' });
+});
+test('input comments include the question and explain how to resume', () => {
+  const body = inputComment('Which API format should be supported?');
+  assert.match(body, /<!-- freehand-generated -->/);
+  assert.match(body, /FreeHand needs your input/);
+  assert.match(body, /Which API format should be supported\?/);
+  assert.match(body, /`&#64;freehand` and your answer/);
+  assert.match(body, /full discussion/);
 });
