@@ -1,9 +1,10 @@
-<Project Sdk="Azure.Functions.Sdk/1.1.0">
+﻿<Project Sdk="Azure.Functions.Sdk/1.1.0">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>WorkoutJournal.Api</RootNamespace>
+    <UserSecretsId>057a00e4-8b33-4b92-a87c-0e1250258b2e</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
