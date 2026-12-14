@@ -62,6 +62,16 @@ cd web && npm ci && npm run dev          # or: npx @azure/static-web-apps-cli st
 Tests: `cd api && dotnet test` (integration test uses Azurite on port 10002 if running) and `cd web && npm test`.
 Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (on deploy it comes from the provisioning output).
 
+## Deployment pipeline (GitHub Actions)
+`.github/workflows/deploy.yml` runs on every push to `main` (or manually): CI → **approval of the `production` environment** → `azd provision` → `azd deploy`.
+Login uses a federated credential (OIDC), no secrets are stored. One-time setup:
+1. Deploy once locally with `azd up` (this creates the Entra app registration and role invitation; CI skips that step via `SKIP_ENTRA_SETUP=true`).
+2. `azd pipeline config --provider github` – creates the service principal + federated credential and sets the repo variables
+   `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_ENV_NAME`, `AZURE_LOCATION`. Give the principal *Contributor* **and** *User Access Administrator* (the infra assigns roles) on the subscription.
+3. Add repo variables `BUDGET_CONTACT_EMAIL` (and optionally `MONTHLY_BUDGET_EUR`).
+4. GitHub → Settings → Environments → **production**: add *Required reviewers* (and limit deployments to the `main` branch). The federated credential must also trust `repo:<owner>/<repo>:environment:production`
+   (`az ad app federated-credential create --id <AZURE_CLIENT_ID> --parameters '{"name":"gh-production","issuer":"https://token.actions.githubusercontent.com","subject":"repo:<owner>/<repo>:environment:production","audiences":["api://AzureADTokenExchange"]}'`).
+
 ## CI
 `.github/workflows/ci.yml` runs web tests, build and `npm audit` (production deps) and the API tests against an Azurite service container on every push/PR; Dependabot updates npm, NuGet and Actions weekly.
 After the first deploy, check that the Function App is not reachable directly: `curl -i -H 'x-ms-client-principal: e30=' https://<func-app>.azurewebsites.net/api/templates` must return 401/403.

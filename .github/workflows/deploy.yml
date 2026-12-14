@@ -1,0 +1,52 @@
+name: Deploy
+# Every push to main runs CI, then waits for approval of the "production" environment, then provisions + deploys with azd.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # OIDC login to Azure
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false   # never interrupt a running deployment
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    # Required reviewers on this environment (Settings -> Environments -> production) are the approval gate.
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.web_uri }}
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_ENV_NAME: ${{ vars.AZURE_ENV_NAME }}
+      AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
+      BUDGET_CONTACT_EMAIL: ${{ vars.BUDGET_CONTACT_EMAIL }}
+      MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
+      SKIP_ENTRA_SETUP: 'true'   # app registration was created once by a local `azd up`
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Azure/setup-azd@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: Log in to Azure (federated credential, no secrets)
+        run: |
+          azd auth login --client-id "$AZURE_CLIENT_ID" --federated-credential-provider github --tenant-id "$AZURE_TENANT_ID"
+      - name: Provision infrastructure
+        run: azd provision --no-prompt
+      - name: Deploy API and web
+        id: deploy
+        run: |
+          azd deploy --no-prompt
+          echo "web_uri=$(azd env get-value WEB_URI)" >> "$GITHUB_OUTPUT"
