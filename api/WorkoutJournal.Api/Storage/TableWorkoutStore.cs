@@ -86,6 +86,16 @@ public sealed class TableWorkoutStore : IWorkoutStore
     public async Task UpdateAsync(string userId, Workout workout, CancellationToken ct) =>
         await _workouts.UpsertEntityAsync(ToEntity(userId, workout), TableUpdateMode.Replace, ct);
 
+    public async Task DeleteAsync(string userId, Workout workout, CancellationToken ct)
+    {
+        // Delete sets first so a failed request can be retried while the workout remains visible.
+        var partition = SetPartition(userId, workout.Id);
+        var filter = $"PartitionKey eq '{Escape(partition)}'";
+        await foreach (var e in _sets.QueryAsync<TableEntity>(filter, cancellationToken: ct))
+            await _sets.DeleteEntityAsync(partition, e.RowKey, cancellationToken: ct);
+        await _workouts.DeleteEntityAsync(userId, WorkoutRowKey(workout.StartedAtUtc), cancellationToken: ct);
+    }
+
     private static SetLog SetFromEntity(TableEntity e) => new(
         e.GetInt32("Exercise") ?? 0, e.GetInt32("Set") ?? 0, e.GetInt32("Reps") ?? 0,
         e.GetDouble("WeightKg") ?? 0, e.GetDateTimeOffset("LoggedAtUtc") ?? default, e.GetString("ExerciseId") ?? "");

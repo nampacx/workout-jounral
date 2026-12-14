@@ -45,10 +45,11 @@ function Delta({ pct }: { pct: number | null }) {
   return <span className={`delta ${r > 0 ? 'up' : 'down'}`}>{r > 0 ? '▲ +' : '▼ '}{r} %</span>;
 }
 
-export function DayView({ day, history, onExercise, onBack }: { day: Day; history: History; onExercise: (id: string) => void; onBack: () => void }) {
+export function DayView({ day, history, onExercise, onBack, onDelete, busy }: { day: Day; history: History; onExercise: (id: string) => void; onBack: () => void; onDelete: (id: string) => void; busy: boolean }) {
   const sessions = useMemo(() => daySessions(history, day.id), [history, day.id]);
   const [sel, setSel] = useState(sessions.length - 1);
-  const progress = useMemo(() => (sel >= 0 ? dayProgress(day, sessions, sel) : []), [day, sessions, sel]);
+  const selected = Math.min(sel, sessions.length - 1);
+  const progress = useMemo(() => (selected >= 0 ? dayProgress(day, sessions, selected) : []), [day, sessions, selected]);
   return (
     <section>
       <h2>{day.title}</h2>
@@ -90,7 +91,7 @@ export function DayView({ day, history, onExercise, onBack }: { day: Day; histor
           <h3>Sessions</h3>
           <div className="list">
             {[...sessions].map((w, i) => ({ w, i })).reverse().map(({ w, i }) => (
-              <button key={w.workout.id} className={`row ${i === sel ? 'selected' : ''}`} onClick={() => setSel(i)} aria-pressed={i === sel}>
+              <button key={w.workout.id} className={`row ${i === selected ? 'selected' : ''}`} onClick={() => setSel(i)} aria-pressed={i === selected}>
                 <span>{new Date(w.workout.startedAtUtc).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' })}</span>
                 <span className="muted small">
                   {w.workout.endedAtUtc ? formatDuration(w.workout.startedAtUtc, w.workout.endedAtUtc) : ''} · {Math.round(totalVolume(w.sets)).toLocaleString()} kg
@@ -98,6 +99,7 @@ export function DayView({ day, history, onExercise, onBack }: { day: Day; histor
               </button>
             ))}
           </div>
+          {selected >= 0 && <button className="danger" disabled={busy} onClick={() => onDelete(sessions[selected].workout.id)}>Delete selected workout</button>}
         </>
       )}
       <button onClick={onBack}>Back</button>

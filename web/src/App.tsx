@@ -53,6 +53,15 @@ export function App() {
     try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
+  const deleteWorkout = (id: string, active: boolean) => {
+    if (!window.confirm('Delete this workout and all its sets? This cannot be undone.')) return;
+    void guarded(async () => {
+      await api.deleteWorkout(id);
+      if (active) await load();
+      else setHistory((h) => h && { workouts: h.workouts.filter((w) => w.workout.id !== id) });
+    });
+  };
+
   return (
     <main className="app">
       <header><h1>Workout Journal</h1></header>
@@ -66,6 +75,7 @@ export function App() {
           view={view.active} day={dayOf(view.active)} busy={busy}
           onContinue={() => setView({ kind: 'run', active: view.active })}
           onClose={() => guarded(async () => { await api.close(view.active.workout.id); await load(); })}
+          onDelete={() => deleteWorkout(view.active.workout.id, true)}
         />
       )}
       {view.kind === 'home' && <Home onStart={() => setView({ kind: 'pick' })} onAnalysis={openAnalysis} />}
@@ -78,7 +88,7 @@ export function App() {
       {view.kind === 'run' && templates && (
         <Runner
           initial={view.active} day={dayOf(view.active)}
-          onFinished={(done) => setView({ kind: 'summary', done })}
+          onFinished={(done) => setView({ kind: 'summary', done })} onDeleted={load}
         />
       )}
       {view.kind === 'summary' && (
@@ -91,7 +101,7 @@ export function App() {
         <DayPicker templates={templates} history={history} onPick={(day) => setView({ kind: 'day', day })} onBack={() => setView({ kind: 'analysis' })} />
       )}
       {history && view.kind === 'day' && (
-        <DayView day={view.day} history={history} onBack={() => setView({ kind: 'days' })}
+        <DayView day={view.day} history={history} busy={busy} onDelete={(id) => deleteWorkout(id, false)} onBack={() => setView({ kind: 'days' })}
           onExercise={(id) => setView({ kind: 'exercise', id, from: 'day', day: view.day })} />
       )}
       {history && templates && view.kind === 'exercises' && (

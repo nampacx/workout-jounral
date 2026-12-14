@@ -33,5 +33,6 @@ export const api = {
   position: (id: string, currentExercise: number, currentSet: number) =>
     call<Workout>('PATCH', `/workouts/${id}`, { currentExercise, currentSet }) as Promise<Workout>,
   finish: (id: string) => call<WorkoutView>('POST', `/workouts/${id}/finish`) as Promise<WorkoutView>,
+  deleteWorkout: (id: string) => call<void>('DELETE', `/workouts/${encodeURIComponent(id)}`),
   close: (id: string) => call<WorkoutView>('POST', `/workouts/${id}/close`) as Promise<WorkoutView>,
 };

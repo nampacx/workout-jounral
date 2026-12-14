@@ -67,6 +67,12 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
         return new WorkoutView(w, []);
     }
 
+    public async Task DeleteAsync(string userId, string id, CancellationToken ct)
+    {
+        var workout = await store.GetAsync(userId, id, ct) ?? throw new DomainException(404, "Workout not found.");
+        await store.DeleteAsync(userId, workout, ct);
+    }
+
     private async Task<Workout> GetActiveOwnedAsync(string userId, string id, CancellationToken ct)
     {
         var w = await store.GetAsync(userId, id, ct) ?? throw new DomainException(404, "Workout not found.");

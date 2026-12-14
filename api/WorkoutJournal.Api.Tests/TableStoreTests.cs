@@ -70,6 +70,18 @@ public class TableStoreTests
         await store.CreateAsync(u, w2, ct);
         Assert.Equal("w2", (await store.GetLastFinishedAsync(u, ct))!.Id);
         Assert.Null(await store.GetAsync("someone-else", "w1", ct));
+
+        // Deleting one workout removes its sets but leaves other workouts and users untouched.
+        await store.UpsertSetAsync(u, "w2", new SetLog(0, 0, 5, 40, t0), ct);
+        var other = u + "-other";
+        await store.CreateAsync(other, w, ct);
+        await store.UpsertSetAsync(other, "w1", new SetLog(0, 0, 5, 30, t0), ct);
+        await store.DeleteAsync(u, w, ct);
+        Assert.Null(await store.GetAsync(u, "w1", ct));
+        Assert.Empty(await store.GetSetsAsync(u, "w1", ct));
+        Assert.Single(await store.GetSetsAsync(u, "w2", ct));
+        Assert.NotNull(await store.GetAsync(other, "w1", ct));
+        Assert.Single(await store.GetSetsAsync(other, "w1", ct));
     }
 
     [Fact]

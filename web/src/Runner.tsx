@@ -5,7 +5,7 @@ import type { Day, SetLog, WorkoutView } from './types';
 
 const MAX_SETS = 12;
 
-export function Runner({ initial, day: planDay, onFinished }: { initial: WorkoutView; day: Day; onFinished: (v: WorkoutView) => void }) {
+export function Runner({ initial, day: planDay, onFinished, onDeleted }: { initial: WorkoutView; day: Day; onFinished: (v: WorkoutView) => void; onDeleted: () => void }) {
   const id = initial.workout.id;
   // Sets beyond the plan (ramps, 1RM tests): per exercise, the number of sets in use.
   const [counts, setCounts] = useState<number[]>(() => planDay.exercises.map((e, i) =>
@@ -62,6 +62,13 @@ export function Runner({ initial, day: planDay, onFinished }: { initial: Workout
     catch (e) { setError((e as Error).message); setSaving(false); }
   };
 
+  const remove = async () => {
+    if (!window.confirm('Delete this workout and all its sets? This cannot be undone.')) return;
+    setSaving(true); setError(null);
+    try { await api.deleteWorkout(id); onDeleted(); }
+    catch (e) { setError((e as Error).message); setSaving(false); }
+  };
+
   const goExercise = (i: number) => setPos({ exercise: i, set: 0 });
   const prev = prevPos(day, pos);
 
@@ -104,8 +111,9 @@ export function Runner({ initial, day: planDay, onFinished }: { initial: Workout
         </div>
       </div>
 
+      <button className="danger" disabled={saving} onClick={remove}>Delete workout</button>
       {!confirmEnd
-        ? <button className="danger" onClick={() => setConfirmEnd(true)}>End workout</button>
+        ? <button className="danger" disabled={saving} onClick={() => setConfirmEnd(true)}>End workout</button>
         : (
           <div className="card">
             <p>End this workout now? ({logged.size}/{totalSets} sets logged)</p>

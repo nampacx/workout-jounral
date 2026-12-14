@@ -21,6 +21,12 @@ public sealed class InMemoryStore : IWorkoutStore
             .OrderByDescending(w => w.Value.StartedAtUtc).Select(w => w.Value).FirstOrDefault());
     public Task CreateAsync(string u, Workout w, CancellationToken ct) { Workouts[(u, w.Id)] = w; return Task.CompletedTask; }
     public Task UpdateAsync(string u, Workout w, CancellationToken ct) { Workouts[(u, w.Id)] = w; return Task.CompletedTask; }
+    public Task DeleteAsync(string u, Workout w, CancellationToken ct)
+    {
+        Workouts.Remove((u, w.Id));
+        foreach (var key in Sets.Keys.Where(k => k.Item1 == u && k.Item2 == w.Id).ToList()) Sets.Remove(key);
+        return Task.CompletedTask;
+    }
     public Task<IReadOnlyList<SetLog>> GetSetsAsync(string u, string id, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<SetLog>>(Sets.Where(s => s.Key.Item1 == u && s.Key.Item2 == id).Select(s => s.Value).ToList());
     public Task<IReadOnlyList<Workout>> ListFinishedAsync(string u, CancellationToken ct) =>
@@ -222,6 +228,28 @@ public class ServiceTests
         await _svc.FinishAsync("u1", w.Id, _ct);
         var e = await Assert.ThrowsAsync<DomainException>(() => _svc.LogSetAsync("u1", w.Id, 0, 0, 5, 80, _ct));
         Assert.Equal(409, e.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Delete_removes_owned_workout_and_sets(bool finished)
+    {
+        var w = (await _svc.StartAsync("u1", "day1", _ct)).Workout;
+        await _svc.LogSetAsync("u1", w.Id, 0, 0, 5, 80, _ct);
+        if (finished) await _svc.FinishAsync("u1", w.Id, _ct);
+        var other = (await _svc.StartAsync("u2", "day2", _ct)).Workout;
+        await _svc.LogSetAsync("u2", other.Id, 0, 0, 5, 60, _ct);
+        Assert.Equal(404, (await Assert.ThrowsAsync<DomainException>(() => _svc.DeleteAsync("u2", w.Id, _ct))).Status);
+        await _svc.DeleteAsync("u1", w.Id, _ct);
+        Assert.Null(await _store.GetAsync("u1", w.Id, _ct));
+        Assert.Empty(await _store.GetSetsAsync("u1", w.Id, _ct));
+        Assert.Empty((await _svc.GetHistoryAsync("u1", _ct)).Workouts);
+        Assert.Null(await _svc.GetActiveAsync("u1", _ct));
+        Assert.Equal("day1", (await _svc.GetTemplatesAsync("u1", _ct)).SuggestedTemplateId);
+        Assert.NotNull(await _store.GetAsync("u2", other.Id, _ct));
+        Assert.Single(await _store.GetSetsAsync("u2", other.Id, _ct));
+        Assert.Equal(404, (await Assert.ThrowsAsync<DomainException>(() => _svc.DeleteAsync("u1", w.Id, _ct))).Status);
     }
 
     [Fact]
