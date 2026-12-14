@@ -1,9 +1,27 @@
 import { useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import type { Day, Templates, WorkoutView } from './types';
 import { formatDuration, totalVolume } from './logic';
 
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+function MobileConnect() {
+  // iPadOS can request a desktop site and report itself as a Mac.
+  const isMobile = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)
+    || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (isMobile) return null;
+
+  // Do not share query parameters, fragments, or sign-in/session data.
+  const homeUrl = `${window.location.origin}/`;
+  return (
+    <div className="card connect-card">
+      <h2>Continue on your phone</h2>
+      <p className="muted">Scan with your phone camera to open Workout Journal. Sign in on your phone if prompted.</p>
+      <div className="qr-code"><QRCodeSVG value={homeUrl} size={192} level="M" marginSize={4} title="Scan to open Workout Journal on your phone" /></div>
+    </div>
+  );
+}
 
 export function Home({ onStart, onAnalysis }: { onStart: () => void; onAnalysis: () => void }) {
   return (
@@ -11,6 +29,7 @@ export function Home({ onStart, onAnalysis }: { onStart: () => void; onAnalysis:
       <p className="muted">Ready when you are.</p>
       <button className="primary big" onClick={onStart}>Start new workout</button>
       <button className="big" onClick={onAnalysis}>Analysis</button>
+      <MobileConnect />
       <p><a href="/.auth/logout">Sign out</a></p>
     </section>
   );
@@ -20,14 +39,17 @@ export function ResumePrompt(p: { view: WorkoutView; day?: Day; busy: boolean; o
   const w = p.view.workout;
   const total = p.day ? p.day.exercises.reduce((a, e) => a + e.sets, 0) : undefined;
   return (
-    <section className="card">
-      <h2>Unfinished workout</h2>
-      <p><strong>{w.templateName}</strong><br />Started {fmt(w.startedAtUtc)}</p>
-      <p className="muted">{p.view.sets.length}{total ? ` of ${total}` : ''} sets logged</p>
-      <button className="primary big" disabled={p.busy} onClick={p.onContinue}>Continue workout</button>
-      <button className="big" disabled={p.busy} onClick={p.onClose}>Close it (I forgot to end it)</button>
-      <p className="muted small">Closing ends the workout at the time of your last logged set.</p>
-      <button className="danger" disabled={p.busy} onClick={p.onDelete}>Delete workout</button>
+    <section>
+      <div className="card">
+        <h2>Unfinished workout</h2>
+        <p><strong>{w.templateName}</strong><br />Started {fmt(w.startedAtUtc)}</p>
+        <p className="muted">{p.view.sets.length}{total ? ` of ${total}` : ''} sets logged</p>
+        <button className="primary big" disabled={p.busy} onClick={p.onContinue}>Continue workout</button>
+        <button className="big" disabled={p.busy} onClick={p.onClose}>Close it (I forgot to end it)</button>
+        <p className="muted small">Closing ends the workout at the time of your last logged set.</p>
+        <button className="danger" disabled={p.busy} onClick={p.onDelete}>Delete workout</button>
+      </div>
+      <MobileConnect />
     </section>
   );
 }

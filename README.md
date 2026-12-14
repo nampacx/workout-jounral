@@ -45,6 +45,8 @@ secret in the SWA, prints a one-time **invitation link**), then deploys API and 
 **Open the invitation link once while signed in as that user** – this assigns the `athlete` role.
 Afterwards just open the app URL (`azd env get-value WEB_URI`).
 
+On the home screen, desktop users can scan the QR code to open the app on their phone. The phone must be able to reach the displayed site's host and sign in with an authorized account; a `localhost` development address refers to the phone itself, not the computer.
+
 Notes
 - The client secret is valid 2 years; rotate with `az ad app credential reset` and update the SWA setting `AAD_CLIENT_SECRET`.
 - Personal Microsoft accounts (e.g. @outlook.com) can only sign in if invited as **guests** to your tenant.
