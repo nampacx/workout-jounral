@@ -77,13 +77,21 @@ Enabling host OpenTelemetry also disables Azure portal log streaming. See the [F
 
 ## Deployment pipeline (GitHub Actions)
 `.github/workflows/deploy.yml` runs on every push to `main` (or manually): CI → **approval of the `production` environment** → `azd provision` → `azd deploy`.
-Login uses a federated credential (OIDC), no secrets are stored. One-time setup:
-1. Deploy once locally with `azd up` (this creates the Entra app registration and role invitation; CI skips that step via `SKIP_ENTRA_SETUP=true`).
-2. `azd pipeline config --provider github` – creates the service principal + federated credential and sets the repo variables
-   `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_ENV_NAME`, `AZURE_LOCATION`. Give the principal *Contributor* **and** *User Access Administrator* (the infra assigns roles) on the subscription.
-3. Add repo variables `BUDGET_CONTACT_EMAIL` (and optionally `MONTHLY_BUDGET_EUR`).
-4. GitHub → Settings → Environments → **production**: add *Required reviewers* (and limit deployments to the `main` branch). The federated credential must also trust `repo:<owner>/<repo>:environment:production`
-   (`az ad app federated-credential create --id <AZURE_CLIENT_ID> --parameters '{"name":"gh-production","issuer":"https://token.actions.githubusercontent.com","subject":"repo:<owner>/<repo>:environment:production","audiences":["api://AzureADTokenExchange"]}'`).
+Login uses a federated credential (OIDC), with no Azure client secret in GitHub. One-time setup:
+1. Install `gh`, sign in (`gh auth login`), and ensure your Azure account can create resources and assign roles at subscription scope, and create Entra app registrations. Initialize an `azd` environment as in **Deploy** above.
+2. Run `azd pipeline config --provider github --auth-type federated` interactively. It creates or reuses an Azure deployment identity, assigns roles and sets repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_ENV_NAME`, and `AZURE_LOCATION`. It may also generate and commit `.github/workflows/azure-dev.yml`: remove that duplicate workflow so only `deploy.yml` deploys. Confirm the deployment identity has *Contributor* and *User Access Administrator* at subscription scope.
+3. Set the GitHub repository variable `BUDGET_CONTACT_EMAIL` (optionally `MONTHLY_BUDGET_EUR`). Configure the GitHub **production** environment and required reviewers if available on your GitHub plan; without protection rules there is no approval gate. Restrict deployments to `main` if desired.
+4. Add a federated credential for the `production` environment to the deployment identity. It must match your repository's actual OIDC subject format (check `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`; newer repositories may include immutable owner and repository IDs). `azd` configures branch credentials, which do not match environment jobs. For an `azd`-created user-assigned managed identity:
+   ```bash
+   az identity federated-credential create --resource-group <identity-resource-group> --identity-name <identity-name> --name gh-production --issuer https://token.actions.githubusercontent.com --subject '<exact-production-environment-subject>' --audiences api://AzureADTokenExchange
+   ```
+   For an app registration, use `az ad app federated-credential create` instead.
+5. Run the **Deploy** workflow. Its first run provisions and deploys but skips Entra app sign-in setup. Complete that setup once locally after provisioning (or use the local `azd up` flow above). With `az login` and the same `azd` environment selected:
+   ```bash
+   azd env refresh
+   ./hooks/postprovision.sh
+   ```
+   Open the printed invitation link while signed in as the allowed user. The deployment identity does not require Entra app-registration privileges. On Windows run the hook in Git Bash with `az` and `azd` on PATH.
 
 ## CI
 `.github/workflows/ci.yml` runs web tests, build and `npm audit` (production deps) and the API tests against an Azurite emulator on every push/PR; Dependabot updates npm, NuGet and Actions weekly.
