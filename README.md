@@ -100,8 +100,11 @@ After the first deploy, check that the Function App is not reachable directly: `
 ## API (all require role `athlete`)
 `GET /api/templates` · `GET /api/workouts/active` · `POST /api/workouts {templateId}` ·
 `PUT /api/workouts/{id}/sets/{exercise}/{set} {reps, weightKg}` · `PATCH /api/workouts/{id} {currentExercise,currentSet}` ·
+`DELETE /api/workouts/{id}` (permanently deletes an owned active or finished workout and its sets) ·
 `POST /api/workouts/{id}/finish` (end = now) · `POST /api/workouts/{id}/close` (forgotten workout: end = last logged set).
 `GET /api/history` returns all finished workouts with their sets (exercise names resolved from the plan) for the analysis views.
+Delete an active workout from the workout or resume screen, or select a finished session under Analysis → Workouts to delete it. Deletion requires confirmation and updates analysis and the next suggested workout.
+
 Start/end timestamps are always set server-side (UTC). Sets beyond the plan are allowed (up to 12 per exercise) for ramps / 1RM tests.
 
 ## Data model

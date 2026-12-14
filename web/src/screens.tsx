@@ -16,7 +16,7 @@ export function Home({ onStart, onAnalysis }: { onStart: () => void; onAnalysis:
   );
 }
 
-export function ResumePrompt(p: { view: WorkoutView; day?: Day; busy: boolean; onContinue: () => void; onClose: () => void }) {
+export function ResumePrompt(p: { view: WorkoutView; day?: Day; busy: boolean; onContinue: () => void; onClose: () => void; onDelete: () => void }) {
   const w = p.view.workout;
   const total = p.day ? p.day.exercises.reduce((a, e) => a + e.sets, 0) : undefined;
   return (
@@ -27,6 +27,7 @@ export function ResumePrompt(p: { view: WorkoutView; day?: Day; busy: boolean; o
       <button className="primary big" disabled={p.busy} onClick={p.onContinue}>Continue workout</button>
       <button className="big" disabled={p.busy} onClick={p.onClose}>Close it (I forgot to end it)</button>
       <p className="muted small">Closing ends the workout at the time of your last logged set.</p>
+      <button className="danger" disabled={p.busy} onClick={p.onDelete}>Delete workout</button>
     </section>
   );
 }

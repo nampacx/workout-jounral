@@ -64,6 +64,15 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
             return new ObjectResult(await svc.StartAsync(u, b?.TemplateId, ct)) { StatusCode = 201 };
         });
 
+    [Function("DeleteWorkout")]
+    public Task<IActionResult> Delete([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "workouts/{id}")] HttpRequest req,
+        string id, CancellationToken ct) =>
+        Run(req, async u =>
+        {
+            await svc.DeleteAsync(u, id, ct);
+            return new NoContentResult();
+        });
+
     [Function("LogSet")]
     public Task<IActionResult> LogSet([HttpTrigger(AuthorizationLevel.Anonymous, "put", Route = "workouts/{id}/sets/{exercise:int}/{set:int}")] HttpRequest req,
         string id, int exercise, int set, CancellationToken ct) =>
