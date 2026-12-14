@@ -11,8 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 20, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: npm ci
       - run: npm test
@@ -21,14 +21,22 @@ jobs:
   api:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: 8.0.x }
-      - name: Start Azurite (table service on 10002)
-        run: |
-          npx --yes azurite --silent --skipApiVersionCheck --location "$RUNNER_TEMP/azurite" &
-          for i in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/10002) 2>/dev/null && exit 0; sleep 1; done
-          echo "Azurite did not start" >&2; exit 1
-      - run: dotnet test api --configuration Release
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 11.0.x }
+      - name: Start Azurite and test API
         env:
           REQUIRE_AZURITE: '1'
+        run: |
+          npx --yes azurite@3.38.0 --silent --skipApiVersionCheck --location "$RUNNER_TEMP/azurite" &
+          azurite_pid=$!
+          trap 'kill "$azurite_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for i in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/10002) 2>/dev/null; then ready=true; break; fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then echo "Azurite did not start" >&2; exit 1; fi
+          # Restore the Functions project directly so its generated extensions project is restored.
+          dotnet restore api/WorkoutJournal.Api/WorkoutJournal.Api.csproj
+          dotnet test api --configuration Release
