@@ -54,13 +54,17 @@ Notes
 ```bash
 # 1. storage emulator
 npx azurite-table --silent
-# 2. API (needs Azure Functions Core Tools v4)
-cd api/WorkoutJournal.Api && func start
+# 2. API (needs Azure Functions Core Tools v4); local.settings.json is git-ignored, create it from the sample
+cd api/WorkoutJournal.Api && cp -n local.settings.sample.json local.settings.json && func start
 # 3. web (+ SWA CLI emulates auth; create a user with role "athlete" in its login form)
 cd web && npm ci && npm run dev          # or: npx @azure/static-web-apps-cli start http://localhost:5173 --api-location http://localhost:7071
 ```
 Tests: `cd api && dotnet test` (integration test uses Azurite on port 10002 if running) and `cd web && npm test`.
 Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (on deploy it comes from the provisioning output).
+
+## CI
+`.github/workflows/ci.yml` runs web tests, build and `npm audit` (production deps) and the API tests against an Azurite service container on every push/PR; Dependabot updates npm, NuGet and Actions weekly.
+After the first deploy, check that the Function App is not reachable directly: `curl -i -H 'x-ms-client-principal: e30=' https://<func-app>.azurewebsites.net/api/templates` must return 401/403.
 
 ## API (all require role `athlete`)
 `GET /api/templates` · `GET /api/workouts/active` · `POST /api/workouts {templateId}` ·

@@ -10,8 +10,13 @@ public class TableStoreTests
 {
     private static bool AzuriteUp()
     {
-        try { using var c = new TcpClient(); return c.ConnectAsync("127.0.0.1", 10002).Wait(300); }
-        catch { return false; }
+        bool up;
+        try { using var c = new TcpClient(); up = c.ConnectAsync("127.0.0.1", 10002).Wait(300); }
+        catch { up = false; }
+        // CI sets REQUIRE_AZURITE=1 so a missing emulator fails the run instead of silently skipping these tests.
+        if (!up && Environment.GetEnvironmentVariable("REQUIRE_AZURITE") == "1")
+            throw new InvalidOperationException("REQUIRE_AZURITE=1 but Azurite is not running on 127.0.0.1:10002.");
+        return up;
     }
 
     private static async Task<Workout> FinishedWithSnapshot(TableWorkoutStore store, string u, ExerciseTemplate[] snap, DateTimeOffset t0, CancellationToken ct)
