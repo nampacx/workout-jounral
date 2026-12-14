@@ -47,4 +47,29 @@ public class TableStoreTests
         Assert.Equal("w2", (await store.GetLastFinishedAsync(u, ct))!.Id);
         Assert.Null(await store.GetAsync("someone-else", "w1", ct));
     }
+
+    [Fact]
+    public async Task History_queries_return_only_the_users_finished_workouts_and_sets()
+    {
+        if (!AzuriteUp()) return;
+        var conn = "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;";
+        var store = new TableWorkoutStore(new TableServiceClient(conn));
+        await store.EnsureTablesAsync();
+        var u = "user-" + Guid.NewGuid().ToString("N");
+        var other = u + "x";      // shares the prefix; must not leak
+        var ct = CancellationToken.None;
+        var t0 = DateTimeOffset.UtcNow;
+
+        await store.CreateAsync(u, new Workout("w1", "day1", "Day 1", t0, t0.AddHours(1), WorkoutStatus.Finished, "user", 0, 0), ct);
+        await store.CreateAsync(u, new Workout("w2", "day2", "Day 2", t0.AddDays(1), null, WorkoutStatus.Active, null, 0, 0), ct);
+        await store.CreateAsync(other, new Workout("w3", "day1", "Day 1", t0, t0.AddHours(1), WorkoutStatus.Finished, "user", 0, 0), ct);
+        await store.UpsertSetAsync(u, "w1", new SetLog(0, 0, 5, 80, t0), ct);
+        await store.UpsertSetAsync(u, "w1", new SetLog(0, 7, 3, 95, t0), ct);
+        await store.UpsertSetAsync(other, "w3", new SetLog(0, 0, 5, 60, t0), ct);
+
+        Assert.Equal(["w1"], (await store.ListFinishedAsync(u, ct)).Select(w => w.Id).ToArray());
+        var sets = await store.GetAllSetsAsync(u, ct);
+        Assert.Equal(2, sets.Count);
+        Assert.All(sets, s => Assert.Equal("w1", s.WorkoutId));
+    }
 }

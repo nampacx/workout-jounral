@@ -79,15 +79,40 @@ public sealed class TableWorkoutStore : IWorkoutStore
     public async Task UpdateAsync(string userId, Workout workout, CancellationToken ct) =>
         await _workouts.UpsertEntityAsync(ToEntity(userId, workout), TableUpdateMode.Replace, ct);
 
+    private static SetLog SetFromEntity(TableEntity e) => new(
+        e.GetInt32("Exercise") ?? 0, e.GetInt32("Set") ?? 0, e.GetInt32("Reps") ?? 0,
+        e.GetDouble("WeightKg") ?? 0, e.GetDateTimeOffset("LoggedAtUtc") ?? default);
+
     public async Task<IReadOnlyList<SetLog>> GetSetsAsync(string userId, string workoutId, CancellationToken ct)
     {
         var list = new List<SetLog>();
         var pk = Escape(SetPartition(userId, workoutId));
         await foreach (var e in _sets.QueryAsync<TableEntity>($"PartitionKey eq '{pk}'", cancellationToken: ct))
-            list.Add(new SetLog(
-                e.GetInt32("Exercise") ?? 0, e.GetInt32("Set") ?? 0, e.GetInt32("Reps") ?? 0,
-                e.GetDouble("WeightKg") ?? 0, e.GetDateTimeOffset("LoggedAtUtc") ?? default));
+            list.Add(SetFromEntity(e));
         return list.OrderBy(s => s.Exercise).ThenBy(s => s.Set).ToList();
+    }
+
+    public async Task<IReadOnlyList<Workout>> ListFinishedAsync(string userId, CancellationToken ct)
+    {
+        var list = new List<Workout>();
+        await foreach (var e in _workouts.QueryAsync<TableEntity>($"{Pk(userId)} and Status eq '{WorkoutStatus.Finished}'", cancellationToken: ct))
+            list.Add(FromEntity(e));
+        return list.OrderBy(w => w.StartedAtUtc).ToList();
+    }
+
+    /// <summary>All set logs of the user: one range query over the partitions "userId|*" ('}' sorts right after '|').</summary>
+    public async Task<IReadOnlyList<WorkoutSet>> GetAllSetsAsync(string userId, CancellationToken ct)
+    {
+        var prefix = userId + "|";
+        var filter = $"PartitionKey ge '{Escape(prefix)}' and PartitionKey lt '{Escape(userId + "}")}'";
+        var list = new List<WorkoutSet>();
+        await foreach (var e in _sets.QueryAsync<TableEntity>(filter, cancellationToken: ct))
+        {
+            // Defence in depth: never hand out rows of another user, whatever the range returned.
+            if (!e.PartitionKey.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            list.Add(new WorkoutSet(e.PartitionKey[prefix.Length..], SetFromEntity(e)));
+        }
+        return list;
     }
 
     public async Task UpsertSetAsync(string userId, string workoutId, SetLog s, CancellationToken ct) =>

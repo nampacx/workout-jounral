@@ -18,3 +18,6 @@ public sealed record Workout(
     int CurrentSet);
 
 public sealed record SetLog(int Exercise, int Set, int Reps, double WeightKg, DateTimeOffset LoggedAtUtc);
+
+/// <summary>A set log together with the workout it belongs to (used for history queries).</summary>
+public sealed record WorkoutSet(string WorkoutId, SetLog Set);

@@ -66,4 +66,10 @@ Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (on deploy it comes 
 `GET /api/templates` · `GET /api/workouts/active` · `POST /api/workouts {templateId}` ·
 `PUT /api/workouts/{id}/sets/{exercise}/{set} {reps, weightKg}` · `PATCH /api/workouts/{id} {currentExercise,currentSet}` ·
 `POST /api/workouts/{id}/finish` (end = now) · `POST /api/workouts/{id}/close` (forgotten workout: end = last logged set).
-Start/end timestamps are always set server-side (UTC).
+`GET /api/history` returns all finished workouts with their sets (exercise names resolved from the plan) for the analysis views.
+Start/end timestamps are always set server-side (UTC). Sets beyond the plan are allowed (up to 12 per exercise) for ramps / 1RM tests.
+
+## Analysis views
+- **Workouts (per day):** each exercise of a day with the plan's rep range, this session's sets (coloured below / in / top of range), the previous session, a % change of the best set and a trend sparkline.
+- **Exercises:** every set as a dot per session (number = reps, colour = set number, ring = best set), rep records with the set they were reached in ("set 7 of 8"), and which set the session best usually comes in.
+- "Best" uses the estimated 1RM `weight × (1 + reps/30)` (reps capped at 12), so 3×95 kg ranks above 1×100 kg. Exercises without added weight are compared by reps.

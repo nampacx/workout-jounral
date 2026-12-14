@@ -5,11 +5,12 @@ import { formatDuration, totalVolume } from './logic';
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-export function Home({ onStart }: { onStart: () => void }) {
+export function Home({ onStart, onAnalysis }: { onStart: () => void; onAnalysis: () => void }) {
   return (
     <section>
       <p className="muted">Ready when you are.</p>
       <button className="primary big" onClick={onStart}>Start new workout</button>
+      <button className="big" onClick={onAnalysis}>Analysis</button>
       <p><a href="/.auth/logout">Sign out</a></p>
     </section>
   );
@@ -49,7 +50,7 @@ export function Picker(p: { templates: Templates; busy: boolean; onBack: () => v
   );
 }
 
-export function Summary({ done, onHome }: { done: WorkoutView; onHome: () => void }) {
+export function Summary({ done, onHome, onAnalysis }: { done: WorkoutView; onHome: () => void; onAnalysis: () => void }) {
   const w = done.workout;
   return (
     <section className="card">
@@ -61,6 +62,7 @@ export function Summary({ done, onHome }: { done: WorkoutView; onHome: () => voi
         <dt>Total volume</dt><dd>{Math.round(totalVolume(done.sets)).toLocaleString()} kg</dd>
       </dl>
       <button className="primary big" onClick={onHome}>Done</button>
+      <button className="big" onClick={onAnalysis}>See progress</button>
     </section>
   );
 }

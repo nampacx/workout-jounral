@@ -10,11 +10,16 @@ public sealed class DomainException(int status, string message) : Exception(mess
 
 public sealed record TemplatesResponse(string Version, string SuggestedTemplateId, IReadOnlyList<DayTemplate> Days);
 public sealed record WorkoutView(Workout Workout, IReadOnlyList<SetLog> Sets);
+public sealed record HistorySet(int Exercise, string Name, int Set, int Reps, double WeightKg, DateTimeOffset LoggedAtUtc);
+public sealed record HistoryWorkout(Workout Workout, IReadOnlyList<HistorySet> Sets);
+public sealed record HistoryResponse(IReadOnlyList<HistoryWorkout> Workouts);
 
 public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, TimeProvider clock)
 {
     public const int MaxReps = 100;
     public const double MaxWeightKg = 1000;
+    /// <summary>Upper bound of sets per exercise; the plan's set count is only the default (ramps / 1RM tests need more).</summary>
+    public const int MaxSetsPerExercise = 12;
 
     public async Task<TemplatesResponse> GetTemplatesAsync(string userId, CancellationToken ct)
     {
@@ -26,6 +31,27 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
     {
         var w = await store.GetActiveAsync(userId, ct);
         return w is null ? null : new WorkoutView(w, await store.GetSetsAsync(userId, w.Id, ct));
+    }
+
+    /// <summary>All finished workouts (oldest first) with their sets; exercise names are resolved from the plan.</summary>
+    public async Task<HistoryResponse> GetHistoryAsync(string userId, CancellationToken ct)
+    {
+        var workouts = await store.ListFinishedAsync(userId, ct);
+        var byWorkout = (await store.GetAllSetsAsync(userId, ct)).ToLookup(s => s.WorkoutId);
+        var result = new List<HistoryWorkout>();
+        foreach (var w in workouts)
+        {
+            var day = catalog.Find(w.TemplateId);
+            if (day is null) continue;
+            var sets = byWorkout[w.Id]
+                .Where(s => s.Set.Exercise >= 0 && s.Set.Exercise < day.Exercises.Count)
+                .OrderBy(s => s.Set.Exercise).ThenBy(s => s.Set.Set)
+                .Select(s => new HistorySet(s.Set.Exercise, day.Exercises[s.Set.Exercise].Name, s.Set.Set,
+                    s.Set.Reps, s.Set.WeightKg, s.Set.LoggedAtUtc))
+                .ToList();
+            result.Add(new HistoryWorkout(w, sets));
+        }
+        return new HistoryResponse(result);
     }
 
     public async Task<WorkoutView> StartAsync(string userId, string? templateId, CancellationToken ct)
@@ -53,7 +79,7 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
     {
         var w = await GetActiveOwnedAsync(userId, id, ct);
         var day = catalog.Find(w.TemplateId)!;
-        if (exercise < 0 || exercise >= day.Exercises.Count || set < 0 || set >= day.Exercises[exercise].Sets)
+        if (exercise < 0 || exercise >= day.Exercises.Count || set < 0 || set >= MaxSetsPerExercise)
             throw new DomainException(400, "Exercise or set index out of range.");
         if (reps < 0 || reps > MaxReps) throw new DomainException(400, $"reps must be 0–{MaxReps}.");
         if (double.IsNaN(weightKg) || weightKg < 0 || weightKg > MaxWeightKg || Math.Abs(weightKg * 4 - Math.Round(weightKg * 4)) > 1e-9)
@@ -68,7 +94,7 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
     {
         var w = await GetActiveOwnedAsync(userId, id, ct);
         var day = catalog.Find(w.TemplateId)!;
-        if (exercise < 0 || exercise >= day.Exercises.Count || set < 0 || set >= day.Exercises[exercise].Sets)
+        if (exercise < 0 || exercise >= day.Exercises.Count || set < 0 || set >= MaxSetsPerExercise)
             throw new DomainException(400, "Exercise or set index out of range.");
         var updated = w with { CurrentExercise = exercise, CurrentSet = set };
         await store.UpdateAsync(userId, updated, ct);
