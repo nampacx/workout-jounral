@@ -37,6 +37,13 @@ jobs:
         with:
           script: |
             await require('./.github/scripts/freehand-request.cjs')({ github, context, core });
+      - name: Acknowledge request
+        if: steps.request.outputs.allowed == 'true'
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.FREEHAND_PAT }}
+          script: |
+            await require('./.github/scripts/freehand-acknowledge.cjs')({ github, context, core });
       - uses: actions/setup-python@v6
         if: steps.request.outputs.allowed == 'true'
         with:
