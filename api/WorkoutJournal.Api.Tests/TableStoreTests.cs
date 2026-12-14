@@ -8,15 +8,24 @@ namespace WorkoutJournal.Api.Tests;
 /// <summary>Runs against Azurite (table service on 127.0.0.1:10002); silently passes when it is not running.</summary>
 public class TableStoreTests
 {
-    private static bool AzuriteUp()
+    private static async Task<bool> AzuriteUpAsync()
     {
-        bool up;
-        try { using var c = new TcpClient(); up = c.ConnectAsync("127.0.0.1", 10002).Wait(300); }
-        catch { up = false; }
-        // CI sets REQUIRE_AZURITE=1 so a missing emulator fails the run instead of silently skipping these tests.
-        if (!up && Environment.GetEnvironmentVariable("REQUIRE_AZURITE") == "1")
-            throw new InvalidOperationException("REQUIRE_AZURITE=1 but Azurite is not running on 127.0.0.1:10002.");
-        return up;
+        try
+        {
+            using var client = new TcpClient();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            // Await socket completion: blocking a test worker can starve the thread pool on small CI runners.
+            await client.ConnectAsync("127.0.0.1", 10002, timeout.Token);
+            return true;
+        }
+        catch (Exception e) when (e is SocketException or OperationCanceledException)
+        {
+            // CI must fail rather than silently bypassing the storage integration tests.
+            if (Environment.GetEnvironmentVariable("REQUIRE_AZURITE") == "1")
+                throw new InvalidOperationException(
+                    "REQUIRE_AZURITE=1 but Azurite is not reachable on 127.0.0.1:10002 within 5 seconds.", e);
+            return false;
+        }
     }
 
     private static async Task<Workout> FinishedWithSnapshot(TableWorkoutStore store, string u, ExerciseTemplate[] snap, DateTimeOffset t0, CancellationToken ct)
@@ -29,7 +38,7 @@ public class TableStoreTests
     [Fact]
     public async Task Roundtrip_active_finished_and_sets()
     {
-        if (!AzuriteUp()) return;
+        if (!await AzuriteUpAsync()) return;
         var conn = "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;";
         var store = new TableWorkoutStore(new TableServiceClient(conn));
         await store.EnsureTablesAsync();
@@ -66,7 +75,7 @@ public class TableStoreTests
     [Fact]
     public async Task History_queries_return_only_the_users_finished_workouts_and_sets()
     {
-        if (!AzuriteUp()) return;
+        if (!await AzuriteUpAsync()) return;
         var conn = "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;";
         var store = new TableWorkoutStore(new TableServiceClient(conn));
         await store.EnsureTablesAsync();
