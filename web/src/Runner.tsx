@@ -3,8 +3,14 @@ import { api } from './api';
 import { keyOf, nextPos, prefill, prevPos, roundToQuarter, toMap, type Pos } from './logic';
 import type { Day, SetLog, WorkoutView } from './types';
 
-export function Runner({ initial, day, onFinished }: { initial: WorkoutView; day: Day; onFinished: (v: WorkoutView) => void }) {
+const MAX_SETS = 12;
+
+export function Runner({ initial, day: planDay, onFinished }: { initial: WorkoutView; day: Day; onFinished: (v: WorkoutView) => void }) {
   const id = initial.workout.id;
+  // Sets beyond the plan (ramps, 1RM tests): per exercise, the number of sets in use.
+  const [counts, setCounts] = useState<number[]>(() => planDay.exercises.map((e, i) =>
+    Math.max(e.sets, initial.workout.currentExercise === i ? initial.workout.currentSet + 1 : 0, ...initial.sets.filter((s) => s.exercise === i).map((s) => s.set + 1))));
+  const day = useMemo<Day>(() => ({ ...planDay, exercises: planDay.exercises.map((e, i) => ({ ...e, sets: counts[i] })) }), [planDay, counts]);
   const [logged, setLogged] = useState(() => toMap(initial.sets));
   const [pos, setPos] = useState<Pos>({ exercise: initial.workout.currentExercise, set: initial.workout.currentSet });
   const [reps, setReps] = useState(0);
@@ -31,6 +37,12 @@ export function Runner({ initial, day, onFinished }: { initial: WorkoutView; day
   const ex = day.exercises[pos.exercise];
   const isLogged = logged.has(keyOf(pos.exercise, pos.set));
   const totalSets = useMemo(() => day.exercises.reduce((a, e) => a + e.sets, 0), [day]);
+  const addSet = () => {
+    if (counts[pos.exercise] >= MAX_SETS) return;
+    const set = counts[pos.exercise];
+    setCounts((c) => c.map((n, i) => (i === pos.exercise ? n + 1 : n)));
+    setPos({ exercise: pos.exercise, set });
+  };
   const next = nextPos(day, pos);
 
   const save = async () => {
@@ -68,14 +80,15 @@ export function Runner({ initial, day, onFinished }: { initial: WorkoutView; day
 
       <div className="card">
         <h2>{ex.name}</h2>
-        <p className="muted">{ex.sets} sets · {ex.repsMin}–{ex.repsMax} reps · rest {ex.restSeconds / 60} min</p>
+        <p className="muted">{planDay.exercises[pos.exercise].sets}{ex.sets > planDay.exercises[pos.exercise].sets ? `+${ex.sets - planDay.exercises[pos.exercise].sets}` : ''} sets · {ex.repsMin}–{ex.repsMax} reps · rest {ex.restSeconds / 60} min</p>
         <nav className="chips" aria-label="Sets">
           {Array.from({ length: ex.sets }, (_, s) => (
             <button key={s} className={`chip ${s === pos.set ? 'selected' : ''} ${logged.has(keyOf(pos.exercise, s)) ? 'done' : ''}`}
               aria-current={s === pos.set} onClick={() => setPos({ exercise: pos.exercise, set: s })}>
-              S{s + 1}{logged.has(keyOf(pos.exercise, s)) ? ' ✓' : ''}
+              S{s + 1}{s >= planDay.exercises[pos.exercise].sets ? '+' : ''}{logged.has(keyOf(pos.exercise, s)) ? ' ✓' : ''}
             </button>
           ))}
+          <button className="chip" disabled={ex.sets >= MAX_SETS} onClick={addSet} aria-label="Add set">＋</button>
         </nav>
 
         <Stepper label="Reps" value={reps} step={1} min={0} max={100} onChange={setReps} />

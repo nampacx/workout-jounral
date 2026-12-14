@@ -8,5 +8,7 @@ public interface IWorkoutStore
     Task CreateAsync(string userId, Workout workout, CancellationToken ct);
     Task UpdateAsync(string userId, Workout workout, CancellationToken ct);
     Task<IReadOnlyList<SetLog>> GetSetsAsync(string userId, string workoutId, CancellationToken ct);
+    Task<IReadOnlyList<Workout>> ListFinishedAsync(string userId, CancellationToken ct);
+    Task<IReadOnlyList<WorkoutSet>> GetAllSetsAsync(string userId, CancellationToken ct);
     Task UpsertSetAsync(string userId, string workoutId, SetLog set, CancellationToken ct);
 }

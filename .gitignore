@@ -5,7 +5,13 @@ dist/
 .azure/
 *.user
 .vs/
+local.settings.json
 local.settings.json.bak
 __azurite*
 __blobstorage__
 __queuestorage__
+.env
+.env.*
+TestResults/
+*.log
+.DS_Store

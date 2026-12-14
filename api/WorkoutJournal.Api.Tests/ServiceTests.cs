@@ -23,6 +23,12 @@ public sealed class InMemoryStore : IWorkoutStore
     public Task UpdateAsync(string u, Workout w, CancellationToken ct) { Workouts[(u, w.Id)] = w; return Task.CompletedTask; }
     public Task<IReadOnlyList<SetLog>> GetSetsAsync(string u, string id, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<SetLog>>(Sets.Where(s => s.Key.Item1 == u && s.Key.Item2 == id).Select(s => s.Value).ToList());
+    public Task<IReadOnlyList<Workout>> ListFinishedAsync(string u, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<Workout>>(Workouts.Where(w => w.Key.Item1 == u && w.Value.Status == "finished")
+            .Select(w => w.Value).OrderBy(w => w.StartedAtUtc).ToList());
+    public Task<IReadOnlyList<WorkoutSet>> GetAllSetsAsync(string u, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<WorkoutSet>>(Sets.Where(s => s.Key.Item1 == u)
+            .Select(s => new WorkoutSet(s.Key.Item2, s.Value)).ToList());
     public Task UpsertSetAsync(string u, string id, SetLog s, CancellationToken ct) { Sets[(u, id, s.Exercise, s.Set)] = s; return Task.CompletedTask; }
 }
 
@@ -107,7 +113,7 @@ public class ServiceTests
     [Theory]
     [InlineData(-1, 0, 5, 80.0)]
     [InlineData(4, 0, 5, 80.0)]   // day1 has 4 exercises
-    [InlineData(0, 5, 5, 80.0)]   // 5 sets => index 0..4
+    [InlineData(0, 12, 5, 80.0)]  // at most 12 sets per exercise => index 0..11
     [InlineData(0, 0, 101, 80.0)]
     [InlineData(0, 0, 5, -1.0)]
     [InlineData(0, 0, 5, 80.1)]   // not a 0.25 step
@@ -117,6 +123,76 @@ public class ServiceTests
         var w = (await _svc.StartAsync("u1", "day1", _ct)).Workout;
         var e = await Assert.ThrowsAsync<DomainException>(() => _svc.LogSetAsync("u1", w.Id, ex, set, reps, kg, _ct));
         Assert.Equal(400, e.Status);
+    }
+
+    [Fact]
+    public async Task LogSet_accepts_extra_sets_beyond_the_plan()
+    {
+        var w = (await _svc.StartAsync("u1", "day1", _ct)).Workout;   // plan: 5 sets for exercise 0
+        var log = await _svc.LogSetAsync("u1", w.Id, 0, 7, 3, 95, _ct);
+        Assert.Equal(7, log.Set);
+        await _svc.LogSetAsync("u1", w.Id, 0, 11, 1, 100, _ct);
+        var p = await _svc.SetPositionAsync("u1", w.Id, 0, 7, _ct);
+        Assert.Equal(7, p.CurrentSet);
+    }
+
+    [Fact]
+    public async Task History_returns_only_finished_workouts_of_the_user_with_exercise_names()
+    {
+        var a = (await _svc.StartAsync("u1", "day2", _ct)).Workout;          // day2 exercise 0 = Deadlift
+        await _svc.LogSetAsync("u1", a.Id, 0, 0, 3, 140, _ct);
+        await _svc.LogSetAsync("u1", a.Id, 0, 7, 1, 180, _ct);
+        _clock.Advance(TimeSpan.FromHours(1));
+        await _svc.FinishAsync("u1", a.Id, _ct);
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        var active = (await _svc.StartAsync("u1", "day1", _ct)).Workout;     // still active => excluded
+        await _svc.LogSetAsync("u1", active.Id, 0, 0, 5, 80, _ct);
+
+        var other = (await _svc.StartAsync("u2", "day1", _ct)).Workout;
+        await _svc.LogSetAsync("u2", other.Id, 0, 0, 5, 60, _ct);
+        await _svc.FinishAsync("u2", other.Id, _ct);
+
+        var h = await _svc.GetHistoryAsync("u1", _ct);
+        var only = Assert.Single(h.Workouts);
+        Assert.Equal(a.Id, only.Workout.Id);
+        Assert.Equal([("deadlift", "Deadlift", 0, 140.0), ("deadlift", "Deadlift", 7, 180.0)],
+            only.Sets.Select(s => (s.ExerciseId, s.Name, s.Set, s.WeightKg)).ToArray());
+    }
+
+    [Fact]
+    public void Catalog_gives_a_shared_exercise_one_id_across_days()
+    {
+        var c = PlanCatalog.LoadEmbedded();
+        var d1 = c.Find("day1")!.Exercises.Single(e => e.Name == "Lateral Raises");
+        var d3 = c.Find("day3")!.Exercises.Single(e => e.Name == "Lateral Raises");
+        Assert.Equal("lateral-raises", d1.Id);
+        Assert.Equal(d1.Id, d3.Id);
+        Assert.Equal(c.Plan.Exercises.Count, c.Plan.Exercises.Select(e => e.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void Catalog_rejects_unknown_and_duplicate_exercise_ids()
+    {
+        var day = (string ex) => new DayDef("d", "D", "Day", [new DayExerciseDef(ex, 3, 5, 8, 60)]);
+        Assert.Throws<InvalidOperationException>(() => PlanCatalog.FromFile(new PlanFile("v", [new ExerciseDef("a", "A")], [day("missing")])));
+        Assert.Throws<InvalidOperationException>(() => PlanCatalog.FromFile(new PlanFile("v", [new ExerciseDef("a", "A"), new ExerciseDef("a", "B")], [day("a")])));
+    }
+
+    [Fact]
+    public async Task History_survives_later_plan_changes_because_workouts_snapshot_their_exercises()
+    {
+        var w = (await _svc.StartAsync("u1", "day2", _ct)).Workout;
+        var log = await _svc.LogSetAsync("u1", w.Id, 0, 0, 3, 140, _ct);
+        Assert.Equal("deadlift", log.ExerciseId);
+        await _svc.FinishAsync("u1", w.Id, _ct);
+
+        // A later plan renames the exercise and reorders the day.
+        var renamed = new PlanCatalog(new TrainingPlan("v99", [new ExerciseDef("deadlift", "Conventional Deadlift")],
+            [new DayTemplate("day2", "Deadlift", "Day 2", [new ExerciseTemplate("deadlift", "Conventional Deadlift", 5, 2, 4, 120)])]));
+        var h = await new WorkoutService(_store, renamed, _clock).GetHistoryAsync("u1", _ct);
+        var set = Assert.Single(Assert.Single(h.Workouts).Sets);
+        Assert.Equal(("deadlift", "Deadlift"), (set.ExerciseId, set.Name));
     }
 
     [Fact]

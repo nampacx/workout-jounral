@@ -6,6 +6,12 @@
 # Requires: az CLI logged in (az login) with rights to create app registrations.
 set -eu
 
+# CI (GitHub Actions deploy) must not touch Entra: the app registration is created once by a local `azd up`.
+if [ "${SKIP_ENTRA_SETUP:-}" = "true" ]; then
+  echo "SKIP_ENTRA_SETUP=true - skipping Entra / SWA auth setup"
+  exit 0
+fi
+
 : "${AZURE_ENV_NAME:?}" "${AZURE_RESOURCE_GROUP:?}" "${WEB_NAME:?}" "${WEB_URI:?}"
 HOST="${WEB_URI#https://}"
 REDIRECT="${WEB_URI}/.auth/login/aad/callback"

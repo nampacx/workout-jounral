@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
-import type { Templates, WorkoutView } from './types';
+import type { Day, History, Templates, WorkoutView } from './types';
 import { Home, Picker, ResumePrompt, Summary } from './screens';
 import { Runner } from './Runner';
+import { AnalysisHome, DayPicker, DayView, ExercisePicker, ExerciseView } from './analysis';
 
 type View =
   | { kind: 'loading' }
@@ -11,11 +12,20 @@ type View =
   | { kind: 'home' }
   | { kind: 'pick' }
   | { kind: 'run'; active: WorkoutView }
-  | { kind: 'summary'; done: WorkoutView };
+  | { kind: 'summary'; done: WorkoutView }
+  | { kind: 'analysis' }
+  | { kind: 'days' }
+  | { kind: 'day'; day: Day }
+  | { kind: 'exercises' }
+  | { kind: 'exercise'; id: string; from: 'exercises' | 'day'; day?: Day };
+
+/** The workout's own exercise snapshot, shaped like a plan day (so it survives later plan edits). */
+const dayOf = (v: WorkoutView): Day => ({ id: v.workout.templateId, name: v.workout.templateName, title: v.workout.templateName, exercises: v.workout.exercises });
 
 export function App() {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [templates, setTemplates] = useState<Templates | null>(null);
+  const [history, setHistory] = useState<History | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +42,12 @@ export function App() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const openAnalysis = async () => {
+    setView({ kind: 'loading' });
+    try { setHistory(await api.history()); setView({ kind: 'analysis' }); }
+    catch (e) { setView({ kind: 'error', message: (e as Error).message }); }
+  };
+
   const guarded = async (fn: () => Promise<void>) => {
     setBusy(true); setError(null);
     try { await fn(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -47,12 +63,12 @@ export function App() {
       )}
       {view.kind === 'resume' && (
         <ResumePrompt
-          view={view.active} day={templates?.days.find((d) => d.id === view.active.workout.templateId)} busy={busy}
+          view={view.active} day={dayOf(view.active)} busy={busy}
           onContinue={() => setView({ kind: 'run', active: view.active })}
           onClose={() => guarded(async () => { await api.close(view.active.workout.id); await load(); })}
         />
       )}
-      {view.kind === 'home' && <Home onStart={() => setView({ kind: 'pick' })} />}
+      {view.kind === 'home' && <Home onStart={() => setView({ kind: 'pick' })} onAnalysis={openAnalysis} />}
       {view.kind === 'pick' && templates && (
         <Picker
           templates={templates} busy={busy} onBack={() => setView({ kind: 'home' })}
@@ -61,12 +77,29 @@ export function App() {
       )}
       {view.kind === 'run' && templates && (
         <Runner
-          initial={view.active} day={templates.days.find((d) => d.id === view.active.workout.templateId)!}
+          initial={view.active} day={dayOf(view.active)}
           onFinished={(done) => setView({ kind: 'summary', done })}
         />
       )}
       {view.kind === 'summary' && (
-        <Summary done={view.done} onHome={load} />
+        <Summary done={view.done} onHome={load} onAnalysis={openAnalysis} />
+      )}
+      {history && templates && view.kind === 'analysis' && (
+        <AnalysisHome onWorkouts={() => setView({ kind: 'days' })} onExercises={() => setView({ kind: 'exercises' })} onBack={load} />
+      )}
+      {history && templates && view.kind === 'days' && (
+        <DayPicker templates={templates} history={history} onPick={(day) => setView({ kind: 'day', day })} onBack={() => setView({ kind: 'analysis' })} />
+      )}
+      {history && view.kind === 'day' && (
+        <DayView day={view.day} history={history} onBack={() => setView({ kind: 'days' })}
+          onExercise={(id) => setView({ kind: 'exercise', id, from: 'day', day: view.day })} />
+      )}
+      {history && templates && view.kind === 'exercises' && (
+        <ExercisePicker history={history} templates={templates} onPick={(id) => setView({ kind: 'exercise', id, from: 'exercises' })} onBack={() => setView({ kind: 'analysis' })} />
+      )}
+      {history && view.kind === 'exercise' && (
+        <ExerciseView exerciseId={view.id} history={history}
+          onBack={() => setView(view.from === 'day' && view.day ? { kind: 'day', day: view.day } : { kind: 'exercises' })} />
       )}
     </main>
   );

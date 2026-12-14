@@ -1,15 +1,18 @@
 using Azure;
+using System.Text.Json;
 using Azure.Data.Tables;
+using WorkoutJournal.Api.Plan;
 
 namespace WorkoutJournal.Api.Storage;
 
 /// <summary>
-/// Workouts: PK=userId, RK=inverted start ticks (newest first).
-/// SetLogs:  PK=userId|workoutId, RK=EE-SS.
+/// Workouts: PK=userId, RK=inverted start ticks (newest first); Exercises = JSON snapshot of the workout's exercises.
+/// SetLogs:  PK=userId|workoutId, RK=EE-SS (position within the workout); ExerciseId = stable exercise identity.
 /// The user id always comes from the authenticated principal, never from request input.
 /// </summary>
 public sealed class TableWorkoutStore : IWorkoutStore
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly TableClient _workouts;
     private readonly TableClient _sets;
 
@@ -41,6 +44,7 @@ public sealed class TableWorkoutStore : IWorkoutStore
         ["EndedBy"] = w.EndedBy,
         ["CurrentExercise"] = w.CurrentExercise,
         ["CurrentSet"] = w.CurrentSet,
+        ["Exercises"] = JsonSerializer.Serialize(w.Exercises, Json),
     };
 
     private static Workout FromEntity(TableEntity e) => new(
@@ -52,7 +56,10 @@ public sealed class TableWorkoutStore : IWorkoutStore
         e.GetString("Status"),
         e.GetString("EndedBy"),
         e.GetInt32("CurrentExercise") ?? 0,
-        e.GetInt32("CurrentSet") ?? 0);
+        e.GetInt32("CurrentSet") ?? 0,
+        e.GetString("Exercises") is { Length: > 0 } json
+            ? JsonSerializer.Deserialize<List<ExerciseTemplate>>(json, Json) ?? []
+            : []);
 
     private async Task<Workout?> FirstAsync(string filter, CancellationToken ct)
     {
@@ -79,15 +86,40 @@ public sealed class TableWorkoutStore : IWorkoutStore
     public async Task UpdateAsync(string userId, Workout workout, CancellationToken ct) =>
         await _workouts.UpsertEntityAsync(ToEntity(userId, workout), TableUpdateMode.Replace, ct);
 
+    private static SetLog SetFromEntity(TableEntity e) => new(
+        e.GetInt32("Exercise") ?? 0, e.GetInt32("Set") ?? 0, e.GetInt32("Reps") ?? 0,
+        e.GetDouble("WeightKg") ?? 0, e.GetDateTimeOffset("LoggedAtUtc") ?? default, e.GetString("ExerciseId") ?? "");
+
     public async Task<IReadOnlyList<SetLog>> GetSetsAsync(string userId, string workoutId, CancellationToken ct)
     {
         var list = new List<SetLog>();
         var pk = Escape(SetPartition(userId, workoutId));
         await foreach (var e in _sets.QueryAsync<TableEntity>($"PartitionKey eq '{pk}'", cancellationToken: ct))
-            list.Add(new SetLog(
-                e.GetInt32("Exercise") ?? 0, e.GetInt32("Set") ?? 0, e.GetInt32("Reps") ?? 0,
-                e.GetDouble("WeightKg") ?? 0, e.GetDateTimeOffset("LoggedAtUtc") ?? default));
+            list.Add(SetFromEntity(e));
         return list.OrderBy(s => s.Exercise).ThenBy(s => s.Set).ToList();
+    }
+
+    public async Task<IReadOnlyList<Workout>> ListFinishedAsync(string userId, CancellationToken ct)
+    {
+        var list = new List<Workout>();
+        await foreach (var e in _workouts.QueryAsync<TableEntity>($"{Pk(userId)} and Status eq '{WorkoutStatus.Finished}'", cancellationToken: ct))
+            list.Add(FromEntity(e));
+        return list.OrderBy(w => w.StartedAtUtc).ToList();
+    }
+
+    /// <summary>All set logs of the user: one range query over the partitions "userId|*" ('}' sorts right after '|').</summary>
+    public async Task<IReadOnlyList<WorkoutSet>> GetAllSetsAsync(string userId, CancellationToken ct)
+    {
+        var prefix = userId + "|";
+        var filter = $"PartitionKey ge '{Escape(prefix)}' and PartitionKey lt '{Escape(userId + "}")}'";
+        var list = new List<WorkoutSet>();
+        await foreach (var e in _sets.QueryAsync<TableEntity>(filter, cancellationToken: ct))
+        {
+            // Defence in depth: never hand out rows of another user, whatever the range returned.
+            if (!e.PartitionKey.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            list.Add(new WorkoutSet(e.PartitionKey[prefix.Length..], SetFromEntity(e)));
+        }
+        return list;
     }
 
     public async Task UpsertSetAsync(string userId, string workoutId, SetLog s, CancellationToken ct) =>
@@ -95,6 +127,7 @@ public sealed class TableWorkoutStore : IWorkoutStore
         {
             ["Exercise"] = s.Exercise,
             ["Set"] = s.Set,
+            ["ExerciseId"] = s.ExerciseId,
             ["Reps"] = s.Reps,
             ["WeightKg"] = s.WeightKg,
             ["LoggedAtUtc"] = s.LoggedAtUtc,

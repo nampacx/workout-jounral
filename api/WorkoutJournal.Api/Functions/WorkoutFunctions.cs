@@ -48,6 +48,10 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
     public Task<IActionResult> Templates([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "templates")] HttpRequest req, CancellationToken ct) =>
         Run(req, async u => new OkObjectResult(await svc.GetTemplatesAsync(u, ct)));
 
+    [Function("History")]
+    public Task<IActionResult> History([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "history")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.GetHistoryAsync(u, ct)));
+
     [Function("ActiveWorkout")]
     public Task<IActionResult> Active([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "workouts/active")] HttpRequest req, CancellationToken ct) =>
         Run(req, async u => await svc.GetActiveAsync(u, ct) is { } v ? new OkObjectResult(v) : new NoContentResult());
