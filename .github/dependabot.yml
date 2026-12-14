@@ -8,10 +8,6 @@ updates:
     schedule: { interval: weekly }
   - package-ecosystem: nuget
     directory: /api
-    # The Functions Application Insights integration does not support WorkerService 3.x.
-    ignore:
-      - dependency-name: Microsoft.ApplicationInsights.WorkerService
-        versions: [">=3.0.0"]
     schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /
