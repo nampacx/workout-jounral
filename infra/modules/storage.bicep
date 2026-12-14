@@ -49,3 +49,8 @@ resource deployContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
 output name string = sa.name
 output deploymentContainerName string = deployContainer.name
 output tableEndpoint string = sa.properties.primaryEndpoints.table
+
+resource workoutPlans 'Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01' = {
+  parent: tableSvc
+  name: 'WorkoutPlans'
+}

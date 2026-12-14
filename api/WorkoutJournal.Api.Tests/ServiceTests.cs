@@ -12,6 +12,13 @@ public sealed class InMemoryStore : IWorkoutStore
     public readonly Dictionary<(string, string), Workout> Workouts = new();
     public readonly Dictionary<(string, string, int, int), SetLog> Sets = new();
 
+    public readonly Dictionary<string, ManagedPlan> Plans = new();
+    public Task<ManagedPlan?> GetPlanAsync(string u, CancellationToken ct) => Task.FromResult(Plans.GetValueOrDefault(u));
+    public Task<bool> SavePlanAsync(string u, ManagedPlan plan, ManagedPlan previous, CancellationToken ct)
+    {
+        if ((Plans.GetValueOrDefault(u)?.Revision ?? 0) != previous.Revision) return Task.FromResult(false);
+        Plans[u] = plan; return Task.FromResult(true);
+    }
     public Task<Workout?> GetActiveAsync(string u, CancellationToken ct) =>
         Task.FromResult(Workouts.Where(w => w.Key.Item1 == u && w.Value.Status == "active").Select(w => w.Value).FirstOrDefault());
     public Task<Workout?> GetAsync(string u, string id, CancellationToken ct) =>
@@ -285,4 +292,75 @@ public class PrincipalTests
     [Fact]
     public void Rejects_missing_user_id() =>
         Assert.Null(ClientPrincipal.Parse(Header("""{"userRoles":["athlete"]}""")));
+}
+
+public class ManagePlanTests
+{
+    private readonly InMemoryStore _store = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 1, 18, 0, 0, TimeSpan.Zero));
+    private readonly WorkoutService _svc;
+    private readonly CancellationToken _ct = CancellationToken.None;
+
+    public ManagePlanTests() => _svc = new WorkoutService(_store, PlanCatalog.LoadEmbedded(), _clock);
+
+    private static ManagePlanRequest Req(ManagePlanResponse p, IReadOnlyList<ExerciseDef>? ex = null, IReadOnlyList<DayTemplate>? days = null) =>
+        new(p.Revision, ex ?? p.Exercises, days ?? p.Days);
+
+    [Fact]
+    public async Task Modifying_a_workout_creates_a_new_version_used_by_new_sessions_only()
+    {
+        var old = (await _svc.StartAsync("u1", "day1", _ct)).Workout;
+        await _svc.FinishAsync("u1", old.Id, _ct);
+        var p = await _svc.GetManagePlanAsync("u1", _ct);
+        var day = p.Days.Single(d => d.Id == "day1");
+        var saved = await _svc.SaveManagePlanAsync("u1", Req(p, days: p.Days.Select(d => d.Id == "day1" ? d with { Title = "Push" } : d).ToList()), _ct);
+        Assert.Equal(day.Version + 1, saved.Days.Single(d => d.Id == "day1").Version);
+        Assert.Equal(day.Version, saved.Days.Single(d => d.Id == "day2").Version);
+        var again = await _svc.SaveManagePlanAsync("u1", Req(saved), _ct);   // no change => no new version
+        Assert.Equal(saved.Days.Single(d => d.Id == "day1").Version, again.Days.Single(d => d.Id == "day1").Version);
+        var fresh = (await _svc.StartAsync("u1", "day1", _ct)).Workout;
+        Assert.Equal((day.Version + 1, "Push"), (fresh.TemplateVersion, fresh.TemplateName));
+        Assert.Equal(("Day 1", day.Version), ((await _store.GetAsync("u1", old.Id, _ct))!.TemplateName.Split(" – ")[0], (await _store.GetAsync("u1", old.Id, _ct))!.TemplateVersion));
+    }
+
+    [Fact]
+    public async Task Deleted_exercise_is_hidden_but_logged_sets_stay_in_history()
+    {
+        var w = (await _svc.StartAsync("u1", "day2", _ct)).Workout;
+        await _svc.LogSetAsync("u1", w.Id, 0, 0, 3, 140, _ct);
+        await _svc.FinishAsync("u1", w.Id, _ct);
+        var p = await _svc.GetManagePlanAsync("u1", _ct);
+        await _svc.SaveManagePlanAsync("u1", Req(p, ex: p.Exercises.Where(e => e.Id != "deadlift").ToList()), _ct);
+        var t = await _svc.GetTemplatesAsync("u1", _ct);
+        Assert.DoesNotContain(t.Exercises, e => e.Id == "deadlift");
+        Assert.DoesNotContain(t.Days.SelectMany(d => d.Exercises), e => e.Id == "deadlift");
+        var set = Assert.Single(Assert.Single((await _svc.GetHistoryAsync("u1", _ct)).Workouts).Sets);
+        Assert.Equal("deadlift", set.ExerciseId);
+    }
+
+    [Fact]
+    public async Task Deleted_workout_is_hidden_and_plans_are_per_user_with_conflict_detection()
+    {
+        var p = await _svc.GetManagePlanAsync("u1", _ct);
+        await _svc.SaveManagePlanAsync("u1", Req(p, days: p.Days.Where(d => d.Id != "day1").ToList()), _ct);
+        Assert.Equal(4, (await _svc.GetTemplatesAsync("u1", _ct)).Days.Count);
+        Assert.Equal(5, (await _svc.GetTemplatesAsync("u2", _ct)).Days.Count);
+        Assert.Equal(400, (await Assert.ThrowsAsync<DomainException>(() => _svc.StartAsync("u1", "day1", _ct))).Status);
+        Assert.Equal(409, (await Assert.ThrowsAsync<DomainException>(() => _svc.SaveManagePlanAsync("u1", Req(p), _ct))).Status);
+    }
+
+    [Fact]
+    public async Task Can_add_exercise_and_create_workout()
+    {
+        var p = await _svc.GetManagePlanAsync("u1", _ct);
+        var ex = p.Exercises.Append(new ExerciseDef("curl", "Curl")).ToList();
+        var day = new DayTemplate("new", "Arms", "Arms", [new ExerciseTemplate("curl", "x", 3, 8, 12, 60)]);
+        await _svc.SaveManagePlanAsync("u1", Req(p, ex, p.Days.Append(day).ToList()), _ct);
+        var w = (await _svc.StartAsync("u1", "new", _ct)).Workout;
+        Assert.Equal("Curl", w.Exercises.Single().Name);
+        var bad = await _svc.GetManagePlanAsync("u1", _ct);
+        var e = await Assert.ThrowsAsync<DomainException>(() => _svc.SaveManagePlanAsync("u1",
+            Req(bad, days: [new DayTemplate("z", "Z", "Z", [new ExerciseTemplate("nope", "n", 3, 5, 8, 60)])]), _ct));
+        Assert.Equal(400, e.Status);
+    }
 }

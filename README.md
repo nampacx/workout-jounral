@@ -6,7 +6,7 @@ Personal workout logger (Trainingsplan v14, 5-day split). React + Vite SPA on **
 ```
 Browser ─► Static Web App (Standard, Entra sign-in, role "athlete")
               └─ /api/* proxy ─► Function App (Flex Consumption, managed identity)
-                                     └─► Storage account (Tables: Workouts, SetLogs; no shared keys)
+                                     └─► Storage account (Tables: Workouts, SetLogs, WorkoutPlans; no shared keys)
 ```
 
 ## Cost (approx.)
@@ -100,7 +100,7 @@ Login uses a federated credential (OIDC), with no Azure client secret in GitHub.
 After the first deploy, check that the Function App is not reachable directly: `curl -i -H 'x-ms-client-principal: e30=' https://<func-app>.azurewebsites.net/api/templates` must return 401/403.
 
 ## API (all require role `athlete`)
-`GET /api/templates` · `GET /api/workouts/active` · `POST /api/workouts {templateId}` ·
+`GET /api/manage/plan` · `PUT /api/manage/plan` (revision-checked plan update) · `GET /api/templates` · `GET /api/workouts/active` · `POST /api/workouts {templateId}` ·
 `PUT /api/workouts/{id}/sets/{exercise}/{set} {reps, weightKg}` · `PATCH /api/workouts/{id} {currentExercise,currentSet}` ·
 `DELETE /api/workouts/{id}` (permanently deletes an owned active or finished workout and its sets) ·
 `POST /api/workouts/{id}/finish` (end = now) · `POST /api/workouts/{id}/close` (forgotten workout: end = last logged set).
@@ -161,11 +161,11 @@ erDiagram
         datetime loggedAtUtc
     }
 ```
-`EXERCISE`, `DAY` and `DAY_EXERCISE` live in the embedded plan JSON (read-only); `WORKOUT` and `SET_LOG` are the Table Storage tables.
+Each user starts with the embedded plan. Manage workouts and exercises from the home screen; save changes to publish them. Workout edits create a new version, and new sessions use the latest version. Deleted exercises are hidden but their logged sets remain in history. WorkoutPlans stores immutable plan revisions and a current head per user; Workouts and SetLogs store sessions and sets. Concurrent edits are rejected and must be reloaded. Plans are limited to 30,000 serialized characters.
 
 ### Purging all data
 After deploying a storage-format change (or to start fresh): `./scripts/purge-data.sh` (reads the account from `azd env get-value STORAGE_ACCOUNT_NAME`,
-needs the *Storage Table Data Contributor* role, asks you to type the account name, deletes and recreates both tables). Irreversible.
+needs the *Storage Table Data Contributor* role, asks you to type the account name, deletes and recreates workout and set tables (saved plans remain)). Irreversible.
 
 ## Analysis views
 - **Workouts (per day):** each exercise of a day with the plan's rep range, this session's sets (coloured below / in / top of range), the previous session, a % change of the best set and a trend sparkline.

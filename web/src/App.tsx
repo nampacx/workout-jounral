@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
-import type { Day, History, Templates, WorkoutView } from './types';
+import type { Day, History, ManagedPlan, Templates, WorkoutView } from './types';
 import { Home, Picker, ResumePrompt, Summary } from './screens';
+import { Manage } from './Manage';
 import { Runner } from './Runner';
 import { AnalysisHome, DayPicker, DayView, ExercisePicker, ExerciseView } from './analysis';
 
@@ -10,6 +11,7 @@ type View =
   | { kind: 'error'; message: string }
   | { kind: 'resume'; active: WorkoutView }
   | { kind: 'home' }
+  | { kind: 'manage'; plan: ManagedPlan }
   | { kind: 'pick' }
   | { kind: 'run'; active: WorkoutView }
   | { kind: 'summary'; done: WorkoutView }
@@ -78,7 +80,8 @@ export function App() {
           onDelete={() => deleteWorkout(view.active.workout.id, true)}
         />
       )}
-      {view.kind === 'home' && <Home onStart={() => setView({ kind: 'pick' })} onAnalysis={openAnalysis} />}
+      {view.kind === 'home' && <Home onStart={() => setView({ kind: 'pick' })} onAnalysis={openAnalysis} onManage={() => guarded(async () => setView({ kind: 'manage', plan: await api.managePlan() }))} />}
+      {view.kind === 'manage' && <Manage initial={view.plan} onBack={load} />}
       {view.kind === 'pick' && templates && (
         <Picker
           templates={templates} busy={busy} onBack={() => setView({ kind: 'home' })}

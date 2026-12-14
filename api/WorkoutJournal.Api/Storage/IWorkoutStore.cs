@@ -2,6 +2,8 @@ namespace WorkoutJournal.Api.Storage;
 
 public interface IWorkoutStore
 {
+    Task<ManagedPlan?> GetPlanAsync(string userId, CancellationToken ct);
+    Task<bool> SavePlanAsync(string userId, ManagedPlan plan, ManagedPlan previous, CancellationToken ct);
     Task<Workout?> GetActiveAsync(string userId, CancellationToken ct);
     Task<Workout?> GetAsync(string userId, string workoutId, CancellationToken ct);
     Task<Workout?> GetLastFinishedAsync(string userId, CancellationToken ct);
