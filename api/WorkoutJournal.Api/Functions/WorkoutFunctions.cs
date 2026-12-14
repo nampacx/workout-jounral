@@ -48,6 +48,15 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
     public Task<IActionResult> Templates([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "templates")] HttpRequest req, CancellationToken ct) =>
         Run(req, async u => new OkObjectResult(await svc.GetTemplatesAsync(u, ct)));
 
+    [Function("ManagePlanGet")]
+    public Task<IActionResult> ManagePlanGet([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "manage/plan")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.GetManagePlanAsync(u, ct)));
+
+    [Function("ManagePlanSave")]
+    public Task<IActionResult> ManagePlanSave([HttpTrigger(AuthorizationLevel.Anonymous, "put", Route = "manage/plan")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.SaveManagePlanAsync(u,
+            await Body<ManagePlanRequest>(req, ct) ?? throw new DomainException(400, "Body required."), ct)));
+
     [Function("History")]
     public Task<IActionResult> History([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "history")] HttpRequest req, CancellationToken ct) =>
         Run(req, async u => new OkObjectResult(await svc.GetHistoryAsync(u, ct)));

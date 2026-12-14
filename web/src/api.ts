@@ -1,4 +1,4 @@
-import type { History, SetLog, Templates, Workout, WorkoutView } from './types';
+import type { History, ManagedPlan, SetLog, Templates, Workout, WorkoutView } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -23,6 +23,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T 
 }
 
 export const api = {
+  managePlan: () => call<ManagedPlan>('GET', '/manage/plan') as Promise<ManagedPlan>,
+  savePlan: (plan: ManagedPlan) => call<ManagedPlan>('PUT', '/manage/plan', plan) as Promise<ManagedPlan>,
   me: () => call<{ name: string }>('GET', '/me') as Promise<{ name: string }>,
   templates: () => call<Templates>('GET', '/templates') as Promise<Templates>,
   history: () => call<History>('GET', '/history') as Promise<History>,

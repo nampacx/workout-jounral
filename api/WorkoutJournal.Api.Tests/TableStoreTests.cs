@@ -108,4 +108,27 @@ public class TableStoreTests
         Assert.Equal(2, sets.Count);
         Assert.All(sets, s => Assert.Equal("w1", s.WorkoutId));
     }
+
+    [Fact]
+    public async Task Plan_save_is_versioned_and_rejects_stale_revisions()
+    {
+        if (!await AzuriteUpAsync()) return;
+        var conn = "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;";
+        var store = new TableWorkoutStore(new TableServiceClient(conn));
+        await store.EnsureTablesAsync();
+        var u = "user-" + Guid.NewGuid().ToString("N");
+        var ct = CancellationToken.None;
+        var p0 = new ManagedPlan(0, [new ExerciseDef("a", "A")], []);
+        var p1 = p0 with { Revision = 1 };
+        Assert.Null(await store.GetPlanAsync(u, ct));
+        Assert.True(await store.SavePlanAsync(u, p1, p0, ct));
+        Assert.False(await store.SavePlanAsync(u, p1 with { Revision = 1 }, p0, ct));
+        Assert.True(await store.SavePlanAsync(u, p1 with { Revision = 2 }, p1, ct));
+        Assert.Equal(2, (await store.GetPlanAsync(u, ct))!.Revision);
+        var table = new TableServiceClient(conn).GetTableClient("WorkoutPlans");
+        var versions = new List<int>();
+        await foreach (var row in table.QueryAsync<TableEntity>(r => r.PartitionKey == u && r.RowKey != "head", cancellationToken: ct))
+            versions.Add(row.GetInt32("Revision")!.Value);
+        Assert.Equal([0, 1, 2], versions.OrderBy(x => x).ToArray());
+    }
 }

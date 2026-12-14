@@ -19,7 +19,8 @@ public sealed record Workout(
     int CurrentExercise,
     int CurrentSet,
     // Snapshot of the exercises taken when the workout started: history never depends on later plan edits.
-    IReadOnlyList<ExerciseTemplate> Exercises);
+    IReadOnlyList<ExerciseTemplate> Exercises,
+    int TemplateVersion = 1);
 
 /// <summary>Exercise = position within the workout; ExerciseId = stable identity of the exercise.</summary>
 public sealed record SetLog(int Exercise, int Set, int Reps, double WeightKg, DateTimeOffset LoggedAtUtc, string ExerciseId = "");

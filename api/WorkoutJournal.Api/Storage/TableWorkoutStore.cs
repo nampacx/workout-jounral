@@ -15,17 +15,52 @@ public sealed class TableWorkoutStore : IWorkoutStore
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly TableClient _workouts;
     private readonly TableClient _sets;
+    private readonly TableClient _plans;
 
     public TableWorkoutStore(TableServiceClient service)
     {
         _workouts = service.GetTableClient("Workouts");
         _sets = service.GetTableClient("SetLogs");
+        _plans = service.GetTableClient("WorkoutPlans");
     }
 
     public async Task EnsureTablesAsync(CancellationToken ct = default)
     {
         await _workouts.CreateIfNotExistsAsync(ct);
         await _sets.CreateIfNotExistsAsync(ct);
+        await _plans.CreateIfNotExistsAsync(ct);
+    }
+
+    public async Task<ManagedPlan?> GetPlanAsync(string userId, CancellationToken ct)
+    {
+        var row = await _plans.GetEntityIfExistsAsync<TableEntity>(userId, "head", cancellationToken: ct);
+        return row.HasValue ? JsonSerializer.Deserialize<ManagedPlan>(row.Value.GetString("Plan"), Json) : null;
+    }
+
+    public async Task<bool> SavePlanAsync(string userId, ManagedPlan plan, ManagedPlan previous, CancellationToken ct)
+    {
+        var head = await _plans.GetEntityIfExistsAsync<TableEntity>(userId, "head", cancellationToken: ct);
+        if ((head.HasValue ? head.Value.GetInt32("Revision") : 0) != previous.Revision) return false;
+        var json = JsonSerializer.Serialize(plan, Json);
+        // Azure Tables limits each string property to 64 KiB (UTF-16).
+        if (json.Length > 30000) throw new Services.DomainException(400, "Plan is too large.");
+        var next = new TableEntity(userId, "head") { ["Revision"] = plan.Revision, ["Plan"] = json };
+        var revision = new TableEntity(userId, $"revision-{plan.Revision:D10}") { ["Revision"] = plan.Revision, ["Plan"] = json };
+        try
+        {
+            var actions = new List<TableTransactionAction>
+            {
+                new TableTransactionAction(TableTransactionActionType.Add, revision),
+                head.HasValue
+                    ? new TableTransactionAction(TableTransactionActionType.UpdateReplace, next, head.Value.ETag)
+                    : new TableTransactionAction(TableTransactionActionType.Add, next)
+            };
+            if (!head.HasValue) actions.Add(new TableTransactionAction(TableTransactionActionType.Add,
+                new TableEntity(userId, "revision-0000000000") { ["Revision"] = 0, ["Plan"] = JsonSerializer.Serialize(previous, Json) }));
+            await _plans.SubmitTransactionAsync(actions, ct);
+            return true;
+        }
+        catch (RequestFailedException e) when (e.Status is 409 or 412) { return false; }
     }
 
     private static string WorkoutRowKey(DateTimeOffset started) =>
@@ -37,6 +72,7 @@ public sealed class TableWorkoutStore : IWorkoutStore
     {
         ["WorkoutId"] = w.Id,
         ["TemplateId"] = w.TemplateId,
+        ["TemplateVersion"] = w.TemplateVersion,
         ["TemplateName"] = w.TemplateName,
         ["StartedAtUtc"] = w.StartedAtUtc,
         ["EndedAtUtc"] = w.EndedAtUtc,
@@ -59,7 +95,8 @@ public sealed class TableWorkoutStore : IWorkoutStore
         e.GetInt32("CurrentSet") ?? 0,
         e.GetString("Exercises") is { Length: > 0 } json
             ? JsonSerializer.Deserialize<List<ExerciseTemplate>>(json, Json) ?? []
-            : []);
+            : [],
+        e.GetInt32("TemplateVersion") ?? 1);
 
     private async Task<Workout?> FirstAsync(string filter, CancellationToken ct)
     {

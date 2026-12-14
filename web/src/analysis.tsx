@@ -24,7 +24,7 @@ export function DayPicker({ templates, history, onPick, onBack }: { templates: T
     <section>
       <h2>Workouts</h2>
       <div className="list">
-        {templates.days.map((d) => {
+        {[...templates.days, ...history.workouts.filter(w => !templates.days.some(d => d.id === w.workout.templateId)).filter((w, i, a) => a.findIndex(x => x.workout.templateId === w.workout.templateId) === i).map(w => ({ id: w.workout.templateId, name: w.workout.templateName, title: `${w.workout.templateName} (deleted)`, exercises: w.workout.exercises }))].map((d) => {
           const n = daySessions(history, d.id).length;
           return (
             <button key={d.id} className="row" onClick={() => onPick(d)}>
@@ -49,13 +49,14 @@ export function DayView({ day, history, onExercise, onBack, onDelete, busy }: { 
   const sessions = useMemo(() => daySessions(history, day.id), [history, day.id]);
   const [sel, setSel] = useState(sessions.length - 1);
   const selected = Math.min(sel, sessions.length - 1);
-  const progress = useMemo(() => (selected >= 0 ? dayProgress(day, sessions, selected) : []), [day, sessions, selected]);
+  const selectedDay = selected >= 0 ? { ...day, exercises: sessions[selected].workout.exercises } : day;
+  const progress = dayProgress(selectedDay, sessions, selected);
   return (
     <section>
       <h2>{day.title}</h2>
       {sessions.length === 0 && <p className="muted">No finished workout of this day yet.</p>}
       {progress.map((p) => {
-        const ex = day.exercises[p.exercise];
+        const ex = selectedDay.exercises[p.exercise];
         return (
           <div className="card" key={p.exercise}>
             <div className="xcard">
@@ -109,7 +110,7 @@ export function DayView({ day, history, onExercise, onBack, onDelete, busy }: { 
 
 export function ExercisePicker({ history, templates, onPick, onBack }: { history: History; templates: Templates; onPick: (id: string) => void; onBack: () => void }) {
   const [q, setQ] = useState('');
-  const items = useMemo(() => exerciseList(history), [history]);
+  const items = useMemo(() => exerciseList(history).filter(item => templates.exercises.some(e => e.id === item.id)), [history, templates]);
   const shown = items.filter((i) => i.name.toLowerCase().includes(q.toLowerCase()));
   return (
     <section>

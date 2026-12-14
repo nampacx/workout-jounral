@@ -23,12 +23,13 @@ function MobileConnect() {
   );
 }
 
-export function Home({ onStart, onAnalysis }: { onStart: () => void; onAnalysis: () => void }) {
+export function Home({ onStart, onAnalysis, onManage }: { onStart: () => void; onAnalysis: () => void; onManage?: () => void }) {
   return (
     <section>
       <p className="muted">Ready when you are.</p>
       <button className="primary big" onClick={onStart}>Start new workout</button>
       <button className="big" onClick={onAnalysis}>Analysis</button>
+      <button className="big" onClick={onManage}>Manage workouts and exercises</button>
       <MobileConnect />
       <p><a href="/.auth/logout">Sign out</a></p>
     </section>
@@ -59,6 +60,7 @@ export function Picker(p: { templates: Templates; busy: boolean; onBack: () => v
   return (
     <section>
       <h2>Which workout?</h2>
+      {p.templates.days.length === 0 && <p>Create a workout under Manage workouts and exercises first.</p>}
       <div role="radiogroup" className="list">
         {p.templates.days.map((d) => (
           <button key={d.id} role="radio" aria-checked={sel === d.id} className={`row ${sel === d.id ? 'selected' : ''}`} onClick={() => setSel(d.id)}>
@@ -67,7 +69,7 @@ export function Picker(p: { templates: Templates; busy: boolean; onBack: () => v
           </button>
         ))}
       </div>
-      <button className="primary big" disabled={p.busy} onClick={() => p.onStart(sel)}>Start</button>
+      <button className="primary big" disabled={p.busy || !sel || !p.templates.days.find(d => d.id === sel)?.exercises.length} onClick={() => p.onStart(sel)}>Start</button>
       <button disabled={p.busy} onClick={p.onBack}>Back</button>
     </section>
   );
