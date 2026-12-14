@@ -34,7 +34,7 @@ jobs:
       MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
       SKIP_ENTRA_SETUP: 'true'   # app registration was created once by a local `azd up`
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Azure/setup-azd@v2
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
