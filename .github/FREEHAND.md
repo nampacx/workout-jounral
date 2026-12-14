@@ -1,0 +1,22 @@
+# FreeHand issue assistant
+
+`.github/workflows/freehand.yml` runs [FreeHand](https://github.com/microsoft/FreeHand) headlessly with its experimental GitHub Copilot provider. It checks out the default branch, reads the issue and comments, and opens a **draft PR** (or comments if it made no changes). It never automatically merges. Review every generated change and its tests.
+
+## Setup
+
+1. Create a GitHub [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) (`github_pat_`) owned by your personal account with an active Copilot subscription and write access to this repository. Choose your personal account as the resource owner (not an organization); the single PAT described here is suitable for a repository owned by that account. For an organization-owned repository, GitHub does not expose the Copilot Requests account permission on an organization-owned PAT: use a separate personal Copilot PAT and a separate organization-scoped publishing PAT, and adapt the workflow. Select the repository and grant repository permissions **Contents: read and write**, **Issues: read and write**, and **Pull requests: read and write** (Metadata is read-only automatically). Under **Account permissions**, grant **Copilot Requests: read** (shown as **Copilot Requests (legacy)** on some GitHub screens). Do not grant Actions or Workflows write permission. Organization approval, Copilot CLI policy, model access, and SSO authorization may also be required. Set an expiration and rotate the token. See [Copilot SDK authentication](https://github.com/github/copilot-sdk/blob/main/docs/auth/authenticate.md) and [FreeHand's Copilot guide](https://github.com/microsoft/FreeHand/blob/main/docs/copilot.md).
+2. Add the token as repository Actions secret **`FREEHAND_PAT`** under Settings → Secrets and variables → Actions. It is used for Copilot and publishing; it is not the built-in `GITHUB_TOKEN`.
+3. Create a repository label named exactly **`freehand`**. Optionally set Actions variable **`FREEHAND_MODEL`** to an available Copilot model ID; otherwise Copilot's `auto` is used. Copilot usage is subject to the account's quota and billing.
+4. Merge the workflow into the default branch. The PAT's owner must be allowed to push branches and create PRs; branch rules must allow creation of `freehand/*` branches. Do not grant bypass of default-branch protection.
+
+## Request work
+
+A repository collaborator with **write, maintain, or admin** access can apply the `freehand` label to an open issue, include `@freehand` in a newly opened issue's body, or post a new comment such as `@freehand fix this and add tests`. A comment can trigger work whether or not the label is present. For another attempt, remove and reapply the label or post another mention. Edited comments, pull requests, bots, closed issues and requests from users without write access are ignored. Each request starts a new run from the default branch and opens a new draft PR; it does not resume a previous PR. Requests for the same issue share an Actions concurrency group; GitHub may replace an older pending run when another is queued.
+
+The workflow reports failures on the issue when possible; inspect the Actions run for details. CI runs on the PAT-authored branch/PR subject to repository settings. FreeHand has 30 minutes per run and the job has 45 minutes; slow integration tests may exceed this. Check the draft PR's summary and CI before marking it ready.
+
+## Security
+
+FreeHand executes model-selected shell commands **without a sandbox or approval**, and receives the PAT for Copilot. FreeHand filters secret-like environment variables from its shell subprocesses, but this is not a sandbox: code running as the same user may still access the token, runner, network, and issue content; a malicious issue/comment or repository content can prompt it to exfiltrate credentials or act with the PAT's permissions. Trigger authorization, prompting, secret masking, and the .github-change check are not a security boundary. Only trigger on issues and discussions you trust, restrict who can write issues/comments and trigger runs, use a dedicated least-privilege account, review logs and PRs, and rotate/revoke the PAT if exposure is suspected. The hosted runner is disposable, but it does not protect the token during execution. Do not use this workflow for untrusted public issue content without stronger isolation and approval controls. Never commit credentials.
+
+Run the trigger tests locally with `node --test .github/scripts/freehand-request.test.cjs`.
