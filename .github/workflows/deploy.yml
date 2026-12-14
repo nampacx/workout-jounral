@@ -34,12 +34,12 @@ jobs:
       MONTHLY_BUDGET_EUR: ${{ vars.MONTHLY_BUDGET_EUR }}
       SKIP_ENTRA_SETUP: 'true'   # app registration was created once by a local `azd up`
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: Azure/setup-azd@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 20 }
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: 8.0.x }
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 11.0.x }
       - name: Log in to Azure (federated credential, no secrets)
         run: |
           azd auth login --client-id "$AZURE_CLIENT_ID" --federated-credential-provider github --tenant-id "$AZURE_TENANT_ID"

@@ -1,7 +1,7 @@
 # Workout Journal
 
 Personal workout logger (Trainingsplan v14, 5-day split). React + Vite SPA on **Azure Static Web Apps**,
-**.NET 8 isolated Azure Functions** API, **Azure Table Storage**. Deployed with `azd`.
+**.NET 11 isolated Azure Functions** API, **Azure Table Storage**. Deployed with `azd`.
 
 ```
 Browser ─► Static Web App (Standard, Entra sign-in, role "athlete")
@@ -28,7 +28,7 @@ A budget alert (default 15/month) is created for the resource group.
 - CSP and other security headers set via `staticwebapp.config.json`.
 
 ## Deploy
-Prerequisites: `azd`, `az` (logged in: `az login`), Node 20+, .NET 8 SDK, on Windows also PowerShell 7 and Git for Windows, permission to create app registrations.
+Prerequisites: `azd`, `az` (logged in: `az login`), Node 20+, .NET 11 SDK, on Windows also PowerShell 7 and Git for Windows, permission to create app registrations.
 
 ```bash
 azd auth login
@@ -59,7 +59,7 @@ cd api/WorkoutJournal.Api && cp -n local.settings.sample.json local.settings.jso
 # 3. web (+ SWA CLI emulates auth; create a user with role "athlete" in its login form)
 cd web && npm ci && npm run dev          # or: npx @azure/static-web-apps-cli start http://localhost:5173 --api-location http://localhost:7071
 ```
-Tests: `cd api && dotnet test` (integration test uses Azurite on port 10002 if running) and `cd web && npm test`.
+Tests: `dotnet restore api/WorkoutJournal.Api/WorkoutJournal.Api.csproj` then `cd api && dotnet test` (integration test uses Azurite on port 10002 if running) and `cd web && npm test`.
 Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (on deploy it comes from the provisioning output).
 
 ## Deployment pipeline (GitHub Actions)
@@ -73,7 +73,7 @@ Login uses a federated credential (OIDC), no secrets are stored. One-time setup:
    (`az ad app federated-credential create --id <AZURE_CLIENT_ID> --parameters '{"name":"gh-production","issuer":"https://token.actions.githubusercontent.com","subject":"repo:<owner>/<repo>:environment:production","audiences":["api://AzureADTokenExchange"]}'`).
 
 ## CI
-`.github/workflows/ci.yml` runs web tests, build and `npm audit` (production deps) and the API tests against an Azurite service container on every push/PR; Dependabot updates npm, NuGet and Actions weekly.
+`.github/workflows/ci.yml` runs web tests, build and `npm audit` (production deps) and the API tests against an Azurite emulator on every push/PR; Dependabot updates npm, NuGet and Actions weekly.
 After the first deploy, check that the Function App is not reachable directly: `curl -i -H 'x-ms-client-principal: e30=' https://<func-app>.azurewebsites.net/api/templates` must return 401/403.
 
 ## API (all require role `athlete`)

@@ -38,7 +38,7 @@ resource app 'Microsoft.Web/sites@2024-04-01' = {
         }
       }
       scaleAndConcurrency: { maximumInstanceCount: maxInstances, instanceMemoryMB: 512 }
-      runtime: { name: 'dotnet-isolated', version: '8.0' }
+      runtime: { name: 'dotnet-isolated', version: '11.0' }
     }
     siteConfig: {
       minTlsVersion: '1.2'
