@@ -8,8 +8,8 @@ import type { Day, History, HistoryWorkout, SetLog } from './types';
 const day: Day = {
   id: 'd', name: 'n', title: 't',
   exercises: [
-    { name: 'A', sets: 2, repsMin: 4, repsMax: 8, restSeconds: 60 },
-    { name: 'B', sets: 3, repsMin: 10, repsMax: 12, restSeconds: 60 },
+    { id: 'a', name: 'A', sets: 2, repsMin: 4, repsMax: 8, restSeconds: 60 },
+    { id: 'b', name: 'B', sets: 3, repsMin: 10, repsMax: 12, restSeconds: 60 },
   ],
 };
 const log = (exercise: number, set: number, reps: number, weightKg: number): SetLog =>
@@ -46,8 +46,8 @@ describe('summary', () => {
 
 // ───── analysis ─────
 const hw = (id: string, templateId: string, startedAtUtc: string, sets: [number, string, number, number, number][]): HistoryWorkout => ({
-  workout: { id, templateId, templateName: templateId, startedAtUtc, endedAtUtc: startedAtUtc, status: 'finished', endedBy: 'user', currentExercise: 0, currentSet: 0 },
-  sets: sets.map(([exercise, name, set, reps, weightKg]) => ({ exercise, name, set, reps, weightKg, loggedAtUtc: startedAtUtc })),
+  workout: { id, templateId, templateName: templateId, startedAtUtc, endedAtUtc: startedAtUtc, status: 'finished', endedBy: 'user', currentExercise: 0, currentSet: 0, exercises: [] },
+  sets: sets.map(([exercise, name, set, reps, weightKg]) => ({ exercise, exerciseId: name.toLowerCase().replace(/ /g, '-'), name, set, reps, weightKg, loggedAtUtc: startedAtUtc })),
 });
 
 describe('e1rm', () => {
@@ -80,22 +80,32 @@ const history: History = {
 
 describe('exercise analysis', () => {
   it('collects sessions oldest first, merges the same name across days and finds the best set', () => {
-    const { sessions, metric } = exerciseSessions(history, 'Deadlift');
+    const { sessions, metric } = exerciseSessions(history, 'deadlift');
     expect(metric).toBe('e1rm');
     expect(sessions.map((s) => s.workoutId)).toEqual(['a', 'b']);
     expect(sessions[0].setCount).toBe(7);                       // the 0-rep set is not counted
     expect(sessions[0].sets[sessions[0].bestIdx]).toMatchObject({ set: 6, weightKg: 180 });
     expect(sessions[1].sets[sessions[1].bestIdx]).toMatchObject({ set: 1, weightKg: 160, reps: 3 });
-    expect(exerciseSessions(history, 'Lateral Raises').sessions.map((s) => s.templateId)).toEqual(['day1', 'day3']);
+    expect(exerciseSessions(history, 'lateral-raises').sessions.map((s) => s.templateId)).toEqual(['day1', 'day3']);
   });
 
   it('lists exercises with their days', () => {
-    expect(exerciseList(history).map((e) => [e.name, e.templateIds, e.sessions]))
-      .toEqual([['Deadlift', ['day2'], 2], ['Lateral Raises', ['day1', 'day3'], 2]]);
+    expect(exerciseList(history).map((e) => [e.id, e.name, e.templateIds, e.sessions]))
+      .toEqual([['deadlift', 'Deadlift', ['day2'], 2], ['lateral-raises', 'Lateral Raises', ['day1', 'day3'], 2]]);
+  });
+
+  it('keeps one exercise when its name changes between sessions (identity = id) and shows the newest name', () => {
+    const h: History = { workouts: [
+      hw('p', 'day1', '2026-01-01T10:00:00Z', [[0, 'Deadlift', 0, 3, 100]]),
+      { ...hw('q', 'day1', '2026-02-01T10:00:00Z', [[0, 'Deadlift', 0, 3, 105]]) },
+    ] };
+    h.workouts[1].sets[0].name = 'Conventional Deadlift';
+    expect(exerciseList(h).map((e) => [e.id, e.name, e.sessions])).toEqual([['deadlift', 'Conventional Deadlift', 2]]);
+    expect(exerciseSessions(h, 'deadlift').sessions).toHaveLength(2);
   });
 
   it('builds rep-max records with the set number they were reached in', () => {
-    const { sessions } = exerciseSessions(history, 'Deadlift');
+    const { sessions } = exerciseSessions(history, 'deadlift');
     const rec = repMaxRecords(sessions);
     const at = (n: number) => rec.find((r) => r.minReps === n)!;
     expect(at(1)).toMatchObject({ weightKg: 180, setNo: 7, setCount: 7, workoutId: 'a' });
@@ -104,7 +114,7 @@ describe('exercise analysis', () => {
   });
 
   it('counts in which set the session best happened', () => {
-    const { sessions } = exerciseSessions(history, 'Deadlift');
+    const { sessions } = exerciseSessions(history, 'deadlift');
     const stats = bestSetPositionStats(sessions);
     expect(stats).toHaveLength(7);
     expect(stats.filter((s) => s.count > 0)).toEqual([{ setNo: 2, count: 1 }, { setNo: 7, count: 1 }]);
@@ -112,7 +122,7 @@ describe('exercise analysis', () => {
 });
 
 describe('dayProgress', () => {
-  const d: Day = { id: 'day2', name: 'Deadlift', title: 'Day 2', exercises: [{ name: 'Deadlift', sets: 3, repsMin: 2, repsMax: 4, restSeconds: 120 }] };
+  const d: Day = { id: 'day2', name: 'Deadlift', title: 'Day 2', exercises: [{ id: 'deadlift', name: 'Deadlift', sets: 3, repsMin: 2, repsMax: 4, restSeconds: 120 }] };
   it('compares with the previous session of the day and classifies reps vs. range', () => {
     const sessions = daySessions(history, 'day2');
     const [p] = dayProgress(d, sessions, 1);

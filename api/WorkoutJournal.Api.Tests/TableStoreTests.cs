@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using Azure.Data.Tables;
+using WorkoutJournal.Api.Plan;
 using WorkoutJournal.Api.Storage;
 
 namespace WorkoutJournal.Api.Tests;
@@ -13,6 +14,13 @@ public class TableStoreTests
         catch { return false; }
     }
 
+    private static async Task<Workout> FinishedWithSnapshot(TableWorkoutStore store, string u, ExerciseTemplate[] snap, DateTimeOffset t0, CancellationToken ct)
+    {
+        var w = new Workout("snap", "day1", "Day 1", t0.AddYears(-1), t0.AddYears(-1).AddHours(1), WorkoutStatus.Finished, "user", 0, 0, snap);
+        await store.CreateAsync(u, w, ct);
+        return (await store.GetAsync(u, "snap", ct))!;
+    }
+
     [Fact]
     public async Task Roundtrip_active_finished_and_sets()
     {
@@ -24,12 +32,14 @@ public class TableStoreTests
         var ct = CancellationToken.None;
         var t0 = DateTimeOffset.UtcNow;
 
-        var w = new Workout("w1", "day1", "Day 1 – Chest", t0, null, WorkoutStatus.Active, null, 0, 0);
+        var w = new Workout("w1", "day1", "Day 1 – Chest", t0, null, WorkoutStatus.Active, null, 0, 0, []);
         await store.CreateAsync(u, w, ct);
         Assert.Equal("w1", (await store.GetActiveAsync(u, ct))!.Id);
         Assert.Null(await store.GetLastFinishedAsync(u, ct));
 
-        await store.UpsertSetAsync(u, "w1", new SetLog(0, 1, 6, 82.5, t0), ct);
+        var snap = new[] { new ExerciseTemplate("flat-chest-press", "Flat Chest Press", 5, 4, 8, 120) };
+        Assert.Equal("flat-chest-press", (await FinishedWithSnapshot(store, u, snap, t0, ct)).Exercises[0].Id);
+        await store.UpsertSetAsync(u, "w1", new SetLog(0, 1, 6, 82.5, t0, "flat-chest-press"), ct);
         await store.UpsertSetAsync(u, "w1", new SetLog(0, 0, 5, 80, t0), ct);
         await store.UpsertSetAsync(u, "w1", new SetLog(0, 1, 7, 82.5, t0), ct);
         var sets = await store.GetSetsAsync(u, "w1", ct);
@@ -42,7 +52,7 @@ public class TableStoreTests
         Assert.Equal(t0.AddHours(1), last.EndedAtUtc);
 
         // newer workout sorts first; other users are isolated
-        var w2 = new Workout("w2", "day2", "Day 2", t0.AddDays(1), t0.AddDays(1).AddHours(1), WorkoutStatus.Finished, "user", 0, 0);
+        var w2 = new Workout("w2", "day2", "Day 2", t0.AddDays(1), t0.AddDays(1).AddHours(1), WorkoutStatus.Finished, "user", 0, 0, []);
         await store.CreateAsync(u, w2, ct);
         Assert.Equal("w2", (await store.GetLastFinishedAsync(u, ct))!.Id);
         Assert.Null(await store.GetAsync("someone-else", "w1", ct));
@@ -60,9 +70,9 @@ public class TableStoreTests
         var ct = CancellationToken.None;
         var t0 = DateTimeOffset.UtcNow;
 
-        await store.CreateAsync(u, new Workout("w1", "day1", "Day 1", t0, t0.AddHours(1), WorkoutStatus.Finished, "user", 0, 0), ct);
-        await store.CreateAsync(u, new Workout("w2", "day2", "Day 2", t0.AddDays(1), null, WorkoutStatus.Active, null, 0, 0), ct);
-        await store.CreateAsync(other, new Workout("w3", "day1", "Day 1", t0, t0.AddHours(1), WorkoutStatus.Finished, "user", 0, 0), ct);
+        await store.CreateAsync(u, new Workout("w1", "day1", "Day 1", t0, t0.AddHours(1), WorkoutStatus.Finished, "user", 0, 0, []), ct);
+        await store.CreateAsync(u, new Workout("w2", "day2", "Day 2", t0.AddDays(1), null, WorkoutStatus.Active, null, 0, 0, []), ct);
+        await store.CreateAsync(other, new Workout("w3", "day1", "Day 1", t0, t0.AddHours(1), WorkoutStatus.Finished, "user", 0, 0, []), ct);
         await store.UpsertSetAsync(u, "w1", new SetLog(0, 0, 5, 80, t0), ct);
         await store.UpsertSetAsync(u, "w1", new SetLog(0, 7, 3, 95, t0), ct);
         await store.UpsertSetAsync(other, "w3", new SetLog(0, 0, 5, 60, t0), ct);

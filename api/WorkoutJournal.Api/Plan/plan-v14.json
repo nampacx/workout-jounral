@@ -1,32 +1,60 @@
 {
   "version": "v14",
+  "exercises": [
+    {"id": "flat-chest-press", "name": "Flat Chest Press"},
+    {"id": "lateral-raises", "name": "Lateral Raises"},
+    {"id": "dips", "name": "Dips"},
+    {"id": "chest-fly", "name": "Chest Fly"},
+    {"id": "deadlift", "name": "Deadlift"},
+    {"id": "db-pullover", "name": "DB Pullover"},
+    {"id": "pendlay-row", "name": "Pendlay Row"},
+    {"id": "preacher-curls", "name": "Preacher Curls"},
+    {"id": "shoulder-press-db-seated", "name": "Shoulder Press (DB, seated)"},
+    {"id": "incline-bench-press", "name": "Incline Bench Press"},
+    {"id": "overhead-db-extension", "name": "Overhead DB Extension"},
+    {"id": "incline-db-curl", "name": "Incline DB Curl (bench 45–60°)"},
+    {"id": "back-squat", "name": "Back Squat"},
+    {"id": "romanian-deadlift", "name": "Romanian Deadlift"},
+    {"id": "front-squat", "name": "Front Squat"},
+    {"id": "crunches", "name": "Crunches"},
+    {"id": "ez-bar-curl-narrow-grip", "name": "EZ-Bar Curl (narrow grip)"},
+    {"id": "chest-supported-row", "name": "Chest Supported Row"},
+    {"id": "single-arm-row", "name": "Single Arm Row"},
+    {"id": "rear-delt-fly", "name": "Rear Delt Fly"},
+    {"id": "ez-bar-curl-wide-grip", "name": "EZ-Bar Curl (wide grip)"}
+  ],
   "days": [
     { "id": "day1", "name": "Chest", "title": "Day 1 – Chest", "exercises": [
-      { "name": "Flat Chest Press", "sets": 5, "repsMin": 4, "repsMax": 8, "restSeconds": 120 },
-      { "name": "Lateral Raises", "sets": 5, "repsMin": 15, "repsMax": 20, "restSeconds": 60 },
-      { "name": "Dips", "sets": 5, "repsMin": 6, "repsMax": 10, "restSeconds": 60 },
-      { "name": "Chest Fly", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60 } ] },
+      {"exerciseId": "flat-chest-press", "sets": 5, "repsMin": 4, "repsMax": 8, "restSeconds": 120},
+      {"exerciseId": "lateral-raises", "sets": 5, "repsMin": 15, "repsMax": 20, "restSeconds": 60},
+      {"exerciseId": "dips", "sets": 5, "repsMin": 6, "repsMax": 10, "restSeconds": 60},
+      {"exerciseId": "chest-fly", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60}
+    ] },
     { "id": "day2", "name": "Deadlift", "title": "Day 2 – Deadlift", "exercises": [
-      { "name": "Deadlift", "sets": 5, "repsMin": 2, "repsMax": 4, "restSeconds": 120 },
-      { "name": "DB Pullover", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Pendlay Row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Preacher Curls", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 } ] },
+      {"exerciseId": "deadlift", "sets": 5, "repsMin": 2, "repsMax": 4, "restSeconds": 120},
+      {"exerciseId": "db-pullover", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "pendlay-row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "preacher-curls", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60}
+    ] },
     { "id": "day3", "name": "Shoulder", "title": "Day 3 – Shoulder", "exercises": [
-      { "name": "Shoulder Press (DB, seated)", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 120 },
-      { "name": "Incline Bench Press", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Lateral Raises", "sets": 5, "repsMin": 15, "repsMax": 20, "restSeconds": 60 },
-      { "name": "Overhead DB Extension", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Incline DB Curl (bench 45–60°)", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60 } ] },
+      {"exerciseId": "shoulder-press-db-seated", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 120},
+      {"exerciseId": "incline-bench-press", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "lateral-raises", "sets": 5, "repsMin": 15, "repsMax": 20, "restSeconds": 60},
+      {"exerciseId": "overhead-db-extension", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "incline-db-curl", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60}
+    ] },
     { "id": "day4", "name": "Legs", "title": "Day 4 – Legs", "exercises": [
-      { "name": "Back Squat", "sets": 5, "repsMin": 4, "repsMax": 6, "restSeconds": 120 },
-      { "name": "Romanian Deadlift", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Front Squat", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Crunches", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "EZ-Bar Curl (narrow grip)", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 } ] },
+      {"exerciseId": "back-squat", "sets": 5, "repsMin": 4, "repsMax": 6, "restSeconds": 120},
+      {"exerciseId": "romanian-deadlift", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "front-squat", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "crunches", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "ez-bar-curl-narrow-grip", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60}
+    ] },
     { "id": "day5", "name": "Back", "title": "Day 5 – Back", "exercises": [
-      { "name": "Chest Supported Row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Single Arm Row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "Rear Delt Fly", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60 },
-      { "name": "EZ-Bar Curl (wide grip)", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60 } ] }
+      {"exerciseId": "chest-supported-row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "single-arm-row", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "rear-delt-fly", "sets": 5, "repsMin": 8, "repsMax": 12, "restSeconds": 60},
+      {"exerciseId": "ez-bar-curl-wide-grip", "sets": 5, "repsMin": 10, "repsMax": 15, "restSeconds": 60}
+    ] }
   ]
 }

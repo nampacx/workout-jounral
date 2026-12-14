@@ -69,6 +69,64 @@ Local web builds need `SWA_ALLOW_NO_TENANT=1 npm run build` (on deploy it comes 
 `GET /api/history` returns all finished workouts with their sets (exercise names resolved from the plan) for the analysis views.
 Start/end timestamps are always set server-side (UTC). Sets beyond the plan are allowed (up to 12 per exercise) for ramps / 1RM tests.
 
+## Data model
+Exercise identity is the stable **`exerciseId`** (a slug from the exercise catalog in `plan-v14.json`); names are display only.
+Days reference exercises from the catalog, so the same exercise can be reused in any workout (also future custom ones).
+When a workout starts, its exercises are **snapshotted** onto the workout, so history never changes when the plan is edited later.
+
+```mermaid
+erDiagram
+    EXERCISE ||--o{ DAY_EXERCISE : "used in"
+    DAY ||--|{ DAY_EXERCISE : contains
+    DAY ||--o{ WORKOUT : "started as"
+    WORKOUT ||--|{ SET_LOG : has
+    EXERCISE ||--o{ SET_LOG : "logged as (exerciseId)"
+
+    EXERCISE {
+        string id PK "stable slug, e.g. deadlift"
+        string name "display only"
+    }
+    DAY {
+        string id PK "day1..day5"
+        string name
+        string title
+    }
+    DAY_EXERCISE {
+        string exerciseId FK
+        int sets
+        int repsMin
+        int repsMax
+        int restSeconds
+    }
+    WORKOUT {
+        string userId PK "PartitionKey"
+        string rowKey PK "inverted start ticks"
+        string workoutId
+        string templateId
+        string status "active | finished"
+        datetime startedAtUtc
+        datetime endedAtUtc
+        int currentExercise
+        int currentSet
+        json exercises "snapshot: id, name, sets, reps range, rest"
+    }
+    SET_LOG {
+        string partitionKey PK "userId|workoutId"
+        string rowKey PK "EE-SS position"
+        string exerciseId "stable identity"
+        int exercise "position in workout"
+        int set
+        int reps
+        double weightKg
+        datetime loggedAtUtc
+    }
+```
+`EXERCISE`, `DAY` and `DAY_EXERCISE` live in the embedded plan JSON (read-only); `WORKOUT` and `SET_LOG` are the Table Storage tables.
+
+### Purging all data
+After deploying a storage-format change (or to start fresh): `./scripts/purge-data.sh` (reads the account from `azd env get-value STORAGE_ACCOUNT_NAME`,
+needs the *Storage Table Data Contributor* role, asks you to type the account name, deletes and recreates both tables). Irreversible.
+
 ## Analysis views
 - **Workouts (per day):** each exercise of a day with the plan's rep range, this session's sets (coloured below / in / top of range), the previous session, a % change of the best set and a trend sparkline.
 - **Exercises:** every set as a dot per session (number = reps, colour = set number, ring = best set), rep records with the set they were reached in ("set 7 of 8"), and which set the session best usually comes in.

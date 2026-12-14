@@ -79,10 +79,10 @@ function bestIndex(sets: SessionSet[], m: Metric): number {
   return best;
 }
 
-/** All sessions (oldest first) in which an exercise name was logged; the same name in different days is merged. */
-export function exerciseSessions(history: History, name: string): { sessions: ExerciseSession[]; metric: Metric } {
+/** All sessions (oldest first) in which an exercise was logged; the same exercise id in different days is merged. */
+export function exerciseSessions(history: History, exerciseId: string): { sessions: ExerciseSession[]; metric: Metric } {
   const raw = history.workouts
-    .map((w) => ({ w, sets: w.sets.filter((s) => s.name === name && s.reps > 0) }))
+    .map((w) => ({ w, sets: w.sets.filter((s) => s.exerciseId === exerciseId && s.reps > 0) }))
     .filter((x) => x.sets.length > 0);
   const metric = metricFor(raw.flatMap((x) => x.sets));
   const sessions = raw
@@ -97,18 +97,18 @@ export function exerciseSessions(history: History, name: string): { sessions: Ex
   return { sessions, metric };
 }
 
-export interface ExerciseListItem { name: string; templateIds: string[]; sessions: number; lastIso: string }
+export interface ExerciseListItem { id: string; name: string; templateIds: string[]; sessions: number; lastIso: string }
 
 export function exerciseList(history: History): ExerciseListItem[] {
-  const m = new Map<string, { t: Set<string>; w: Set<string>; last: string }>();
+  const m = new Map<string, { name: string; t: Set<string>; w: Set<string>; last: string }>();
   for (const w of history.workouts)
     for (const s of w.sets) {
-      const e = m.get(s.name) ?? { t: new Set(), w: new Set(), last: '' };
+      const e = m.get(s.exerciseId) ?? { name: s.name, t: new Set(), w: new Set(), last: '' };
       e.t.add(w.workout.templateId); e.w.add(w.workout.id);
-      if (w.workout.startedAtUtc > e.last) e.last = w.workout.startedAtUtc;
-      m.set(s.name, e);
+      if (w.workout.startedAtUtc > e.last) { e.last = w.workout.startedAtUtc; e.name = s.name; }   // newest name wins
+      m.set(s.exerciseId, e);
     }
-  return [...m].map(([name, e]) => ({ name, templateIds: [...e.t].sort(), sessions: e.w.size, lastIso: e.last }))
+  return [...m].map(([id, e]) => ({ id, name: e.name, templateIds: [...e.t].sort(), sessions: e.w.size, lastIso: e.last }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -163,7 +163,7 @@ export const fmtKg = (n: number) => (Number.isInteger(n) ? String(n) : String(+n
 
 export interface ChipSet { set: number; reps: number; weightKg: number; status: RangeStatus }
 export interface ExerciseProgress {
-  exercise: number; name: string; metric: Metric;
+  exercise: number; id: string; name: string; metric: Metric;
   latest: ChipSet[]; previous: ChipSet[];
   deltaPct: number | null;     // best score latest vs previous session, in %
   trend: number[];             // best score per session, oldest → selected, max 8 points
@@ -180,7 +180,7 @@ export function daySessions(history: History, dayId: string): HistoryWorkout[] {
 export function dayProgress(day: Day, sessions: HistoryWorkout[], selected: number): ExerciseProgress[] {
   const upTo = sessions.slice(0, selected + 1);
   return day.exercises.map((ex, i) => {
-    const per = upTo.map((w) => w.sets.filter((s) => s.exercise === i && s.reps > 0));
+    const per = upTo.map((w) => w.sets.filter((s) => s.exerciseId === ex.id && s.reps > 0));
     const metric = metricFor(per.flat());
     const chips = (sets: HistorySet[]): ChipSet[] =>
       [...sets].sort((a, b) => a.set - b.set).map((s) => ({ set: s.set, reps: s.reps, weightKg: s.weightKg, status: rangeStatus(s.reps, ex) }));
@@ -189,7 +189,7 @@ export function dayProgress(day: Day, sessions: HistoryWorkout[], selected: numb
     const prevSets = per.length > 1 ? per[per.length - 2] : [];
     const a = best(latestSets), b = best(prevSets);
     return {
-      exercise: i, name: ex.name, metric,
+      exercise: i, id: ex.id, name: ex.name, metric,
       latest: chips(latestSets), previous: chips(prevSets),
       deltaPct: a > 0 && b > 0 ? ((a - b) / b) * 100 : null,
       trend: per.map(best).filter((v) => v > 0).slice(-8),

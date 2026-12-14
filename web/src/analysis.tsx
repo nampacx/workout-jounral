@@ -45,7 +45,7 @@ function Delta({ pct }: { pct: number | null }) {
   return <span className={`delta ${r > 0 ? 'up' : 'down'}`}>{r > 0 ? '▲ +' : '▼ '}{r} %</span>;
 }
 
-export function DayView({ day, history, onExercise, onBack }: { day: Day; history: History; onExercise: (name: string) => void; onBack: () => void }) {
+export function DayView({ day, history, onExercise, onBack }: { day: Day; history: History; onExercise: (id: string) => void; onBack: () => void }) {
   const sessions = useMemo(() => daySessions(history, day.id), [history, day.id]);
   const [sel, setSel] = useState(sessions.length - 1);
   const progress = useMemo(() => (sel >= 0 ? dayProgress(day, sessions, sel) : []), [day, sessions, sel]);
@@ -59,7 +59,7 @@ export function DayView({ day, history, onExercise, onBack }: { day: Day; histor
           <div className="card" key={p.exercise}>
             <div className="xcard">
               <div>
-                <button className="linklike" onClick={() => onExercise(p.name)}><strong>{p.name}</strong></button>
+                <button className="linklike" onClick={() => onExercise(p.id)}><strong>{p.name}</strong></button>
                 <div className="muted small">Plan: {ex.sets}×{ex.repsMin}–{ex.repsMax}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -105,7 +105,7 @@ export function DayView({ day, history, onExercise, onBack }: { day: Day; histor
   );
 }
 
-export function ExercisePicker({ history, templates, onPick, onBack }: { history: History; templates: Templates; onPick: (name: string) => void; onBack: () => void }) {
+export function ExercisePicker({ history, templates, onPick, onBack }: { history: History; templates: Templates; onPick: (id: string) => void; onBack: () => void }) {
   const [q, setQ] = useState('');
   const items = useMemo(() => exerciseList(history), [history]);
   const shown = items.filter((i) => i.name.toLowerCase().includes(q.toLowerCase()));
@@ -116,7 +116,7 @@ export function ExercisePicker({ history, templates, onPick, onBack }: { history
       {items.length === 0 && <p className="muted">Nothing logged yet.</p>}
       <div className="list">
         {shown.map((i) => (
-          <button key={i.name} className="row" onClick={() => onPick(i.name)}>
+          <button key={i.id} className="row" onClick={() => onPick(i.id)}>
             <span>{i.name}{i.templateIds.map((t) => <span key={t} className="tag">{dayLabel(templates, t)}</span>)}</span>
             <span className="muted small">{i.sessions}×</span>
           </button>
@@ -127,8 +127,9 @@ export function ExercisePicker({ history, templates, onPick, onBack }: { history
   );
 }
 
-export function ExerciseView({ name, history, onBack }: { name: string; history: History; onBack: () => void }) {
-  const { sessions, metric } = useMemo(() => exerciseSessions(history, name), [history, name]);
+export function ExerciseView({ exerciseId, history, onBack }: { exerciseId: string; history: History; onBack: () => void }) {
+  const { sessions, metric } = useMemo(() => exerciseSessions(history, exerciseId), [history, exerciseId]);
+  const name = useMemo(() => exerciseList(history).find((e) => e.id === exerciseId)?.name ?? exerciseId, [history, exerciseId]);
   const [y, setY] = useState<'weight' | 'e1rm'>('weight');
   const [pick, setPick] = useState<DotPick | null>(null);
   const [ladder, setLadder] = useState(sessions.length - 1);

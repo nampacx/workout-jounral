@@ -71,6 +71,7 @@ output AZURE_LOCATION string = location
 // Read by the web build (render-swa-config.mjs); azd stores outputs in the environment.
 output AZURE_TENANT_ID string = tenant().tenantId
 output AZURE_RESOURCE_GROUP string = rg.name
+output STORAGE_ACCOUNT_NAME string = storage.outputs.name
 output WEB_NAME string = web.outputs.name
 output WEB_URI string = web.outputs.uri
 output API_NAME string = api.outputs.name

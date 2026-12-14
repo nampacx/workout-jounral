@@ -156,7 +156,43 @@ public class ServiceTests
         var h = await _svc.GetHistoryAsync("u1", _ct);
         var only = Assert.Single(h.Workouts);
         Assert.Equal(a.Id, only.Workout.Id);
-        Assert.Equal([("Deadlift", 0, 140.0), ("Deadlift", 7, 180.0)], only.Sets.Select(s => (s.Name, s.Set, s.WeightKg)).ToArray());
+        Assert.Equal([("deadlift", "Deadlift", 0, 140.0), ("deadlift", "Deadlift", 7, 180.0)],
+            only.Sets.Select(s => (s.ExerciseId, s.Name, s.Set, s.WeightKg)).ToArray());
+    }
+
+    [Fact]
+    public void Catalog_gives_a_shared_exercise_one_id_across_days()
+    {
+        var c = PlanCatalog.LoadEmbedded();
+        var d1 = c.Find("day1")!.Exercises.Single(e => e.Name == "Lateral Raises");
+        var d3 = c.Find("day3")!.Exercises.Single(e => e.Name == "Lateral Raises");
+        Assert.Equal("lateral-raises", d1.Id);
+        Assert.Equal(d1.Id, d3.Id);
+        Assert.Equal(c.Plan.Exercises.Count, c.Plan.Exercises.Select(e => e.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void Catalog_rejects_unknown_and_duplicate_exercise_ids()
+    {
+        var day = (string ex) => new DayDef("d", "D", "Day", [new DayExerciseDef(ex, 3, 5, 8, 60)]);
+        Assert.Throws<InvalidOperationException>(() => PlanCatalog.FromFile(new PlanFile("v", [new ExerciseDef("a", "A")], [day("missing")])));
+        Assert.Throws<InvalidOperationException>(() => PlanCatalog.FromFile(new PlanFile("v", [new ExerciseDef("a", "A"), new ExerciseDef("a", "B")], [day("a")])));
+    }
+
+    [Fact]
+    public async Task History_survives_later_plan_changes_because_workouts_snapshot_their_exercises()
+    {
+        var w = (await _svc.StartAsync("u1", "day2", _ct)).Workout;
+        var log = await _svc.LogSetAsync("u1", w.Id, 0, 0, 3, 140, _ct);
+        Assert.Equal("deadlift", log.ExerciseId);
+        await _svc.FinishAsync("u1", w.Id, _ct);
+
+        // A later plan renames the exercise and reorders the day.
+        var renamed = new PlanCatalog(new TrainingPlan("v99", [new ExerciseDef("deadlift", "Conventional Deadlift")],
+            [new DayTemplate("day2", "Deadlift", "Day 2", [new ExerciseTemplate("deadlift", "Conventional Deadlift", 5, 2, 4, 120)])]));
+        var h = await new WorkoutService(_store, renamed, _clock).GetHistoryAsync("u1", _ct);
+        var set = Assert.Single(Assert.Single(h.Workouts).Sets);
+        Assert.Equal(("deadlift", "Deadlift"), (set.ExerciseId, set.Name));
     }
 
     [Fact]
