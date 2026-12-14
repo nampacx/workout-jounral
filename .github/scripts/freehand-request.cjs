@@ -5,7 +5,8 @@ function isFreehandRequest(eventName, payload) {
   if (eventName === 'issues' && payload.action === 'labeled') return payload.label?.name === 'freehand';
   const text = eventName === 'issues' && payload.action === 'opened' ? issue.body
     : eventName === 'issue_comment' && payload.action === 'created' ? payload.comment?.body : null;
-  return typeof text === 'string' && /(^|\s)@freehand\b/i.test(text);
+  if (typeof text !== 'string' || text.includes('<!-- freehand-generated -->')) return false;
+  return /(^|\s)@freehand\b/i.test(text);
 }
 
 module.exports = async ({ github, context, core }) => {
