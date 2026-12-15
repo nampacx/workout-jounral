@@ -61,6 +61,8 @@ See **[Deploy to Azure](docs/deployment.md)** for prerequisites, what `azd up` c
 - **[API reference](docs/api.md)** — authenticated endpoints and workout behavior.
 - **[Analysis behavior](docs/analysis.md)** — how trends, comparisons, and estimated 1RM are calculated.
 - **[FreeHand experiment](.github/FREEHAND.md)** — how this repository uses FreeHand as an issue assistant, including setup and security considerations.
+- **[Contributing](.github/CONTRIBUTING.md)**, **[security policy](.github/SECURITY.md)**, and **[Code of Conduct](.github/CODE_OF_CONDUCT.md)** — repository participation and private vulnerability reporting.
+- **[License](LICENSE)** and **[third-party notices](THIRD_PARTY_NOTICES.md)** — project and dependency terms.
 
 ## 🧪 Experimenting with FreeHand
 

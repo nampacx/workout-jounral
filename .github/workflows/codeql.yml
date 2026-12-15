@@ -1,0 +1,42 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '19 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript,csharp
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Build web
+        working-directory: web
+        run: |
+          npm ci
+          SWA_ALLOW_NO_TENANT=1 npm run build
+      - name: Build API
+        run: |
+          dotnet restore api/WorkoutJournal.Api/WorkoutJournal.Api.csproj
+          dotnet build api/WorkoutJournal.Api/WorkoutJournal.Api.csproj --configuration Release --no-restore
+      - uses: github/codeql-action/analyze@v4
