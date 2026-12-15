@@ -32,11 +32,12 @@ The legacy `logging.applicationInsights` settings and adaptive sampling do not a
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes and pull requests. It performs:
+`.github/workflows/ci.yml` runs on pushes and pull requests and `.github/workflows/codeql.yml` runs CodeQL analysis on pull requests, pushes to `main`, and weekly. These workflows report results but are not configured as mandatory merge gates for this single-maintainer repository. CI performs:
 
 - Web tests and production build
 - `npm audit` for production dependencies
 - API tests against Azurite
+- The CodeQL workflow separately scans JavaScript/TypeScript and C# after building both projects
 
 Dependabot checks npm, NuGet, and GitHub Actions dependencies weekly.
 

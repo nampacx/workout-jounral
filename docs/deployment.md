@@ -72,7 +72,7 @@ If Flex Consumption cannot be linked as a Static Web Apps backend in the selecte
 
 `.github/workflows/deploy.yml` deploys on every push to `main` or when started manually. The flow is:
 
-`CI` → optional approval of the `production` environment → `azd provision` → `azd deploy`
+`CI` → approval of the `production` environment → `azd provision` → `azd deploy`
 
 GitHub authentication uses a federated identity (OIDC), so the repository does not need an Azure client secret.
 
@@ -89,7 +89,7 @@ GitHub authentication uses a federated identity (OIDC), so the repository does n
 
    The command may also generate `.github/workflows/azure-dev.yml`. Remove that duplicate workflow so that only `deploy.yml` deploys the project. Confirm that the deployment identity has **Contributor** and **User Access Administrator** at subscription scope.
 3. Set the GitHub repository variable `BUDGET_CONTACT_EMAIL`; optionally set `MONTHLY_BUDGET_EUR`.
-4. Configure the GitHub `production` environment and require reviewers if your plan supports environment protection. Restrict it to `main` if desired. Without protection rules, no approval gate is enforced.
+4. Configure the GitHub `production` environment with a required reviewer and restrict deployments to `main`. Verify the reviewer after changing repository ownership or plan. This repository currently requires approval by the maintainer.
 5. Add a federated credential for the `production` environment to the deployment identity. The subject must match the repository's actual OIDC subject format. Inspect it with:
 
    ```bash

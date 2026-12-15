@@ -1,8 +1,7 @@
-// Run only explicit issue requests, never pull requests or edited comments.
+// Run only exact @freehand mentions in newly opened issues or comments from current contributors.
 function isFreehandRequest(eventName, payload) {
   const issue = payload.issue;
   if (!issue || issue.pull_request || issue.state !== 'open' || payload.sender?.type !== 'User') return false;
-  if (eventName === 'issues' && payload.action === 'labeled') return payload.label?.name === 'freehand';
   const text = eventName === 'issues' && payload.action === 'opened' ? issue.body
     : eventName === 'issue_comment' && payload.action === 'created' ? payload.comment?.body : null;
   if (typeof text !== 'string' || text.includes('<!-- freehand-generated -->')) return false;

@@ -2,7 +2,7 @@ name: FreeHand issue assistant
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [opened]
   issue_comment:
     types: [created]
 
@@ -20,9 +20,8 @@ jobs:
       !github.event.issue.pull_request &&
       github.event.issue.state == 'open' &&
       github.event.sender.type == 'User' &&
-      ((github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'freehand') ||
-       (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.body, '@freehand')) ||
-       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@freehand') && !contains(github.event.comment.body, '<!-- freehand-generated -->')))
+      ((github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.body, '@freehand')) ||
+       (github.event_name == 'issue_comment' && github.event.action == 'created' && contains(github.event.comment.body, '@freehand') && !contains(github.event.comment.body, '<!-- freehand-generated -->')))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -71,7 +70,7 @@ jobs:
             });
             fs.writeFileSync(`${process.env.RUNNER_TEMP}/freehand-issue.json`, JSON.stringify({
               number: issue.number, title: issue.title, body: issue.body,
-              trigger: context.payload.comment?.body ?? context.payload.label?.name ?? issue.body,
+              trigger: context.payload.comment?.body ?? issue.body,
               comments: comments.map(c => ({ author: c.user.login, body: c.body })),
             }, null, 2));
       - name: Implement issue with FreeHand

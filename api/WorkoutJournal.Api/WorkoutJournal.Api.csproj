@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>WorkoutJournal.Api</RootNamespace>
     <UserSecretsId>057a00e4-8b33-4b92-a87c-0e1250258b2e</UserSecretsId>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/nampacx/workout-jounral</RepositoryUrl>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

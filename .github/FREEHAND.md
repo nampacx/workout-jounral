@@ -21,16 +21,11 @@ Each authorized request starts from the default branch. It does not resume an ea
 
 ## 🪄 Request work from FreeHand
 
-A collaborator with **write**, **maintain**, or **admin** access can request work in any of these ways:
-
-- Add the `freehand` label to an open issue.
-- Include `@freehand` in a new issue body.
-- Add a new issue comment such as `@freehand fix this and add tests`.
-
-A comment can trigger work even when the issue has no label. To try again, remove and reapply the label or post another mention.
+A collaborator with **write**, **maintain**, or **admin** access can request work with an exact `@freehand` mention in either a newly opened issue body or a new issue comment such as `@freehand fix this and add tests`. To try again, post another mention in a new comment. Labels cannot trigger the workflow.
 
 The workflow ignores:
 
+- Label events
 - Edited comments
 - Pull requests
 - Bot comments
@@ -85,11 +80,10 @@ Paste the fine-grained PAT as its value. This workflow uses the PAT for both Cop
 
 ### 3. Configure the repository
 
-1. Create a repository label named exactly `freehand`.
-2. Optionally create an Actions variable named `FREEHAND_MODEL` and set it to an available Copilot model ID. If it is absent, Copilot uses `auto`.
-3. Ensure the PAT owner can push branches and create pull requests.
-4. Ensure branch rules allow `freehand/*` branch creation. Do not grant a bypass of the default branch protection.
-5. Merge the workflow into the default branch.
+1. Optionally create an Actions variable named `FREEHAND_MODEL` and set it to an available Copilot model ID. If it is absent, Copilot uses `auto`.
+2. Ensure the PAT owner can push branches and create pull requests.
+3. Ensure branch rules allow `freehand/*` branch creation. Do not grant a bypass of the default branch protection.
+4. Merge the workflow into the default branch.
 
 Copilot usage is subject to the PAT owner's model access, quota, and billing.
 
@@ -107,7 +101,7 @@ Then open a small, trusted test issue and request a documentation-only change. C
 
 If essential information is missing, FreeHand returns a structured input request. The workflow posts that question on the issue instead of opening a pull request.
 
-Reply in a **new issue comment** that contains `@freehand` and the answer. A fresh run receives the issue plus all comments, including the clarification. Changes from the earlier runner are not published and do not carry over.
+Reply in a **new issue comment** that contains `@freehand` and the answer. The reply must also be written by a user with current write, maintain, or admin repository access. A fresh run receives the issue plus all comments, including the clarification. Changes from the earlier runner are not published and do not carry over.
 
 ## ⏱️ Review the outcome
 
@@ -126,7 +120,7 @@ FreeHand filters secret-like environment variables from its shell subprocesses, 
 Use the workflow only with these precautions:
 
 - Trigger it only for issues and discussions you trust.
-- Restrict who can write issues and comments and who can trigger runs.
+- Keep the workflow trigger restricted to users with current write, maintain, or admin repository access.
 - Give the dedicated token only the permissions described above.
 - Use a short expiration and rotate or revoke the PAT if exposure is suspected.
 - Review prompts, Actions logs, generated branches, dependencies, and every pull request.

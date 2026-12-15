@@ -3,12 +3,11 @@ const assert = require('node:assert/strict');
 const gate = require('./freehand-request.cjs');
 const issue = { number: 12, state: 'open', body: 'Please @freehand fix this.' };
 const payload = { action: 'opened', sender: { type: 'User' }, issue };
-test('accepts issue mentions, labels, and new comment mentions', () => {
+test('accepts exact mentions in new issues and comments', () => {
   assert.ok(gate.isFreehandRequest('issues', payload));
-  assert.ok(gate.isFreehandRequest('issues', { ...payload, action: 'labeled', label: { name: 'freehand' } }));
   assert.ok(gate.isFreehandRequest('issue_comment', { ...payload, action: 'created', comment: { body: '@FreeHand please fix' } }));
 });
-test('rejects PRs, closed issues, bots, other labels, edits and near matches', () => {
+test('rejects PRs, closed issues, bots, labels, edits and near matches', () => {
   for (const change of [
     { issue: { ...issue, pull_request: {} } }, { issue: { ...issue, state: 'closed' } },
     { sender: { type: 'Bot' } }, { action: 'edited' },
@@ -53,7 +52,7 @@ function notificationFixture(comment) {
     core: { warning: message => calls.push(['warning', message]) },
   };
 }
-test('acknowledges label/new-issue requests on the issue with a run link', async () => {
+test('acknowledges new-issue requests on the issue with a run link', async () => {
   const f = notificationFixture();
   await acknowledge(f);
   assert.deepEqual(f.calls[0], ['issueReaction', { owner: 'o', repo: 'r', issue_number: 12, content: 'eyes' }]);
