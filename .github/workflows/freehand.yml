@@ -43,7 +43,7 @@ jobs:
           github-token: ${{ secrets.FREEHAND_PAT }}
           script: |
             await require('./.github/scripts/freehand-acknowledge.cjs')({ github, context, core });
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.request.outputs.allowed == 'true'
         with:
           python-version: '3.12'
