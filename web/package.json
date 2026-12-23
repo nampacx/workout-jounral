@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/render-swa-config.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/build-pwa.mjs && node scripts/render-swa-config.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },
@@ -23,7 +23,6 @@
     "jsdom": "^31.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   },
   "license": "MIT"
