@@ -32,13 +32,13 @@ jobs:
           persist-credentials: false
       - name: Authorize request
         id: request
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             await require('./.github/scripts/freehand-request.cjs')({ github, context, core });
       - name: Acknowledge request
         if: steps.request.outputs.allowed == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           github-token: ${{ secrets.FREEHAND_PAT }}
           script: |
@@ -60,7 +60,7 @@ jobs:
         run: python -m pip install 'freehand-ai[copilot]==0.1.5'
       - name: Prepare issue context
         if: steps.request.outputs.allowed == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('node:fs');
