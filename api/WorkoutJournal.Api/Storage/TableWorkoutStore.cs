@@ -81,6 +81,7 @@ public sealed class TableWorkoutStore : IWorkoutStore
         ["CurrentExercise"] = w.CurrentExercise,
         ["CurrentSet"] = w.CurrentSet,
         ["Exercises"] = JsonSerializer.Serialize(w.Exercises, Json),
+        ["IsDemo"] = w.IsDemo,
     };
 
     private static Workout FromEntity(TableEntity e) => new(
@@ -96,7 +97,8 @@ public sealed class TableWorkoutStore : IWorkoutStore
         e.GetString("Exercises") is { Length: > 0 } json
             ? JsonSerializer.Deserialize<List<ExerciseTemplate>>(json, Json) ?? []
             : [],
-        e.GetInt32("TemplateVersion") ?? 1);
+        e.GetInt32("TemplateVersion") ?? 1,
+        e.GetBoolean("IsDemo") ?? false);
 
     private async Task<Workout?> FirstAsync(string filter, CancellationToken ct)
     {

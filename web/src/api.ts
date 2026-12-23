@@ -1,4 +1,4 @@
-import type { History, ManagedPlan, SetLog, Templates, Workout, WorkoutView } from './types';
+import type { DemoResult, History, ManagedPlan, SetLog, Templates, Workout, WorkoutView } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -28,6 +28,8 @@ export const api = {
   me: () => call<{ name: string }>('GET', '/me') as Promise<{ name: string }>,
   templates: () => call<Templates>('GET', '/templates') as Promise<Templates>,
   history: () => call<History>('GET', '/history') as Promise<History>,
+  seedDemo: () => call<DemoResult>('POST', '/demo') as Promise<DemoResult>,
+  clearDemo: () => call<DemoResult>('DELETE', '/demo') as Promise<DemoResult>,
   active: () => call<WorkoutView>('GET', '/workouts/active'),
   start: (templateId: string) => call<WorkoutView>('POST', '/workouts', { templateId }) as Promise<WorkoutView>,
   logSet: (id: string, exercise: number, set: number, reps: number, weightKg: number) =>

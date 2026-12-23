@@ -4,14 +4,26 @@ using System.Text.Json;
 namespace WorkoutJournal.Api.Plan;
 
 // ── File format (embedded JSON): a catalog of exercises plus days that reference exercises by id ──
-public sealed record ExerciseDef(string Id, string Name, bool Deleted = false);
+public sealed record ExerciseDef(
+    string Id,
+    string Name,
+    bool Deleted = false,
+    IReadOnlyList<string>? Tags = null,
+    bool IsDemo = false);
 public sealed record DayExerciseDef(string ExerciseId, int Sets, int RepsMin, int RepsMax, int RestSeconds);
 public sealed record DayDef(string Id, string Name, string Title, IReadOnlyList<DayExerciseDef> Exercises);
 public sealed record PlanFile(string Version, IReadOnlyList<ExerciseDef> Exercises, IReadOnlyList<DayDef> Days);
 
 // ── Resolved view used by the API: an exercise's identity (Id) is stable, the name is display only ──
 public sealed record ExerciseTemplate(string Id, string Name, int Sets, int RepsMin, int RepsMax, int RestSeconds);
-public sealed record DayTemplate(string Id, string Name, string Title, IReadOnlyList<ExerciseTemplate> Exercises, int Version = 1, bool Deleted = false);
+public sealed record DayTemplate(
+    string Id,
+    string Name,
+    string Title,
+    IReadOnlyList<ExerciseTemplate> Exercises,
+    int Version = 1,
+    bool Deleted = false,
+    bool IsDemo = false);
 public sealed record TrainingPlan(string Version, IReadOnlyList<ExerciseDef> Exercises, IReadOnlyList<DayTemplate> Days);
 
 public sealed class PlanCatalog

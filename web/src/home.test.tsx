@@ -52,3 +52,23 @@ describe('home mobile connection', () => {
     expect(screen.getByRole('button', { name: 'Continue workout' })).toBeTruthy();
   });
 });
+
+describe('home demo data', () => {
+  it('offers to generate a demo pack before one exists', () => {
+    const onSeedDemo = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'Mobile', maxTouchPoints: 5 });
+    render(<Home onStart={vi.fn()} onAnalysis={vi.fn()} onSeedDemo={onSeedDemo} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Generate demo workouts' }));
+    expect(onSeedDemo).toHaveBeenCalledOnce();
+  });
+
+  it('confirms before clearing only after demo data exists', () => {
+    const onClearDemo = vi.fn();
+    vi.stubGlobal('navigator', { userAgent: 'Mobile', maxTouchPoints: 5 });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<Home onStart={vi.fn()} onAnalysis={vi.fn()} hasDemoData onClearDemo={onClearDemo} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear demo data' }));
+    expect(window.confirm).toHaveBeenCalledOnce();
+    expect(onClearDemo).toHaveBeenCalledOnce();
+  });
+});

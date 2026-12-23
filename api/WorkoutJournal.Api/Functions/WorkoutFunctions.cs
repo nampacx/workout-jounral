@@ -61,6 +61,14 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
     public Task<IActionResult> History([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "history")] HttpRequest req, CancellationToken ct) =>
         Run(req, async u => new OkObjectResult(await svc.GetHistoryAsync(u, ct)));
 
+    [Function("SeedDemoData")]
+    public Task<IActionResult> SeedDemo([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "demo")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.SeedDemoAsync(u, ct)));
+
+    [Function("ClearDemoData")]
+    public Task<IActionResult> ClearDemo([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "demo")] HttpRequest req, CancellationToken ct) =>
+        Run(req, async u => new OkObjectResult(await svc.ClearDemoAsync(u, ct)));
+
     [Function("ActiveWorkout")]
     public Task<IActionResult> Active([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "workouts/active")] HttpRequest req, CancellationToken ct) =>
         Run(req, async u => await svc.GetActiveAsync(u, ct) is { } v ? new OkObjectResult(v) : new NoContentResult());

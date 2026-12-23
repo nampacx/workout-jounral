@@ -363,4 +363,77 @@ public class ManagePlanTests
             Req(bad, days: [new DayTemplate("z", "Z", "Z", [new ExerciseTemplate("nope", "n", 3, 5, 8, 60)])]), _ct));
         Assert.Equal(400, e.Status);
     }
+
+    [Fact]
+    public async Task Normalizes_tags_and_rejects_unbounded_tag_values()
+    {
+        var p = await _svc.GetManagePlanAsync("u1", _ct);
+        var exercise = p.Exercises[0] with { Tags = [" Chest ", "chest", "Compound"], IsDemo = true };
+        var saved = await _svc.SaveManagePlanAsync("u1", Req(p,
+            ex: p.Exercises.Select(e => e.Id == exercise.Id ? exercise : e).ToList()), _ct);
+        var normalized = saved.Exercises.Single(e => e.Id == exercise.Id);
+        Assert.Equal(["Chest", "Compound"], normalized.Tags);
+        Assert.False(normalized.IsDemo);
+
+        var invalid = saved.Exercises[0] with { Tags = [new string('x', 41)] };
+        var error = await Assert.ThrowsAsync<DomainException>(() => _svc.SaveManagePlanAsync("u1",
+            Req(saved, ex: saved.Exercises.Select(e => e.Id == invalid.Id ? invalid : e).ToList()), _ct));
+        Assert.Equal(400, error.Status);
+    }
+
+    [Fact]
+    public async Task Demo_seed_is_idempotent_and_clear_preserves_real_data()
+    {
+        var real = (await _svc.StartAsync("u1", "day1", _ct)).Workout;
+        await _svc.LogSetAsync("u1", real.Id, 0, 0, 8, 40, _ct);
+        await _svc.FinishAsync("u1", real.Id, _ct);
+
+        var first = await _svc.SeedDemoAsync("u1", _ct);
+        var second = await _svc.SeedDemoAsync("u1", _ct);
+        Assert.Equal(6, first.WorkoutsCreated);
+        Assert.Equal(0, second.WorkoutsCreated);
+        Assert.Equal(7, (await _svc.GetHistoryAsync("u1", _ct)).Workouts.Count);
+        Assert.All((await _svc.GetTemplatesAsync("u1", _ct)).Days.Where(d => d.IsDemo), d => Assert.True(d.IsDemo));
+
+        var cleared = await _svc.ClearDemoAsync("u1", _ct);
+        Assert.Equal(6, cleared.WorkoutsRemoved);
+        var history = Assert.Single((await _svc.GetHistoryAsync("u1", _ct)).Workouts);
+        Assert.Equal(real.Id, history.Workout.Id);
+        Assert.DoesNotContain((await _svc.GetTemplatesAsync("u1", _ct)).Days, d => d.IsDemo);
+        Assert.DoesNotContain((await _svc.GetTemplatesAsync("u1", _ct)).Exercises, e => e.IsDemo);
+        Assert.False((await _svc.GetTemplatesAsync("u1", _ct)).HasDemoData);
+
+        var restored = await _svc.SeedDemoAsync("u1", _ct);
+        Assert.Equal(6, restored.WorkoutsCreated);
+        Assert.All((await _svc.GetTemplatesAsync("u1", _ct)).Days.Where(d => d.IsDemo), d => Assert.NotEmpty(d.Exercises));
+        Assert.True((await _svc.GetTemplatesAsync("u1", _ct)).HasDemoData);
+    }
+
+    [Fact]
+    public async Task Clearing_demo_data_requires_the_active_demo_workout_to_end()
+    {
+        await _svc.SeedDemoAsync("u1", _ct);
+        var active = (await _svc.StartAsync("u1", "demo-upper", _ct)).Workout;
+        var error = await Assert.ThrowsAsync<DomainException>(() => _svc.ClearDemoAsync("u1", _ct));
+        Assert.Equal(409, error.Status);
+
+        await _svc.DeleteAsync("u1", active.Id, _ct);
+        await _svc.ClearDemoAsync("u1", _ct);
+        Assert.Null(await _svc.GetActiveAsync("u1", _ct));
+    }
+
+    [Fact]
+    public async Task Demo_history_remains_clearable_after_templates_are_hidden()
+    {
+        await _svc.SeedDemoAsync("u1", _ct);
+        var p = await _svc.GetManagePlanAsync("u1", _ct);
+        var hiddenExercises = p.Exercises.Select(e => e.IsDemo ? e with { Deleted = true } : e).ToList();
+        var hiddenDays = p.Days.Select(d => d.IsDemo ? d with { Deleted = true } : d).ToList();
+        await _svc.SaveManagePlanAsync("u1", Req(p, hiddenExercises, hiddenDays), _ct);
+
+        Assert.True((await _svc.GetTemplatesAsync("u1", _ct)).HasDemoData);
+        var result = await _svc.ClearDemoAsync("u1", _ct);
+        Assert.Equal(6, result.WorkoutsRemoved);
+        Assert.False((await _svc.GetTemplatesAsync("u1", _ct)).HasDemoData);
+    }
 }
