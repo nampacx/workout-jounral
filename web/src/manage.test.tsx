@@ -12,11 +12,16 @@ it('separates exercises and workouts while saving tags and prescriptions', async
   const save = vi.spyOn(api, 'savePlan').mockImplementation(async plan => ({ ...plan, revision: 1 }));
   render(<Manage initial={initial} onBack={vi.fn()} />);
 
-  fireEvent.change(screen.getByLabelText('New exercise name'), { target: { value: 'Curl' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }));
+  const createDialog = screen.getByRole('dialog', { name: 'Add exercise' });
+  fireEvent.change(within(createDialog).getByLabelText('Exercise name'), { target: { value: 'Curl' } });
+  fireEvent.change(within(createDialog).getByLabelText('Add a tag'), { target: { value: 'Arms' } });
+  fireEvent.click(within(createDialog).getByRole('button', { name: 'Add tag' }));
+  fireEvent.change(within(createDialog).getByLabelText('Add a tag'), { target: { value: 'Unilateral' } });
+  fireEvent.click(within(createDialog).getByRole('button', { name: 'Create exercise' }));
   const exerciseCard = screen.getByDisplayValue('Curl').closest('article')!;
-  fireEvent.change(within(exerciseCard).getByLabelText('Add a tag'), { target: { value: 'Arms' } });
-  fireEvent.click(within(exerciseCard).getByRole('button', { name: 'Add tag' }));
+  expect(within(exerciseCard).getByText('Arms')).toBeTruthy();
+  expect(within(exerciseCard).getByText('Unilateral')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('tab', { name: /Workouts/ }));
   fireEvent.change(screen.getByLabelText('New workout name'), { target: { value: 'Arms' } });
@@ -26,9 +31,23 @@ it('separates exercises and workouts while saving tags and prescriptions', async
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
-  expect(save.mock.calls[0][0].exercises[0].tags).toEqual(['Arms']);
+  expect(save.mock.calls[0][0].exercises[0].tags).toEqual(['Arms', 'Unilateral']);
   expect(save.mock.calls[0][0].days[0].exercises[0].name).toBe('Curl');
   expect((await screen.findByRole('status')).textContent).toContain('Saved');
+});
+
+it('cancels exercise creation without changing the plan', () => {
+  const initial: ManagedPlan = { revision: 1, exercises: [], days: [] };
+  render(<Manage initial={initial} onBack={vi.fn()} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }));
+  const createDialog = screen.getByRole('dialog', { name: 'Add exercise' });
+  fireEvent.change(within(createDialog).getByLabelText('Exercise name'), { target: { value: 'Curl' } });
+  fireEvent.click(within(createDialog).getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByRole('dialog', { name: 'Add exercise' })).toBeNull();
+  expect(screen.queryByDisplayValue('Curl')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('Up to date');
 });
 
 it('deletes an exercise from workouts while retaining its identity', async () => {
