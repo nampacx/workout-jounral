@@ -1,7 +1,7 @@
 export interface Exercise { id: string; name: string; sets: number; repsMin: number; repsMax: number; restSeconds: number }
 export interface ExerciseDef { id: string; name: string; deleted?: boolean; tags?: string[]; isDemo?: boolean }
 export interface Day { id: string; name: string; title: string; exercises: Exercise[]; version?: number; deleted?: boolean; isDemo?: boolean }
-export interface Templates { version: string; suggestedTemplateId: string; days: Day[]; exercises: ExerciseDef[]; hasDemoData?: boolean }
+export interface Templates { version: string; revision: number; suggestedTemplateId: string; days: Day[]; exercises: ExerciseDef[]; hasDemoData?: boolean }
 export interface Workout {
   id: string; templateId: string; templateName: string; startedAtUtc: string; endedAtUtc: string | null;
   status: 'active' | 'finished'; endedBy: 'user' | 'auto' | null; currentExercise: number; currentSet: number;

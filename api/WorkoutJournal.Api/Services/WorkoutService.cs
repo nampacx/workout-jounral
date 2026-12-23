@@ -10,6 +10,7 @@ public sealed class DomainException(int status, string message) : Exception(mess
 
 public sealed record TemplatesResponse(
     string Version,
+    int Revision,
     string SuggestedTemplateId,
     IReadOnlyList<DayTemplate> Days,
     IReadOnlyList<ExerciseDef> Exercises,
@@ -20,6 +21,11 @@ public sealed record HistoryWorkout(Workout Workout, IReadOnlyList<HistorySet> S
 public sealed record HistoryResponse(IReadOnlyList<HistoryWorkout> Workouts);
 public sealed record ManagePlanResponse(int Revision, IReadOnlyList<ExerciseDef> Exercises, IReadOnlyList<DayTemplate> Days);
 public sealed record ManagePlanRequest(int Revision, IReadOnlyList<ExerciseDef> Exercises, IReadOnlyList<DayTemplate> Days);
+public sealed record OfflineStartRequest(
+    string? WorkoutId,
+    DateTimeOffset? StartedAtUtc,
+    int? PlanRevision,
+    IReadOnlyList<ExerciseTemplate>? Exercises);
 public sealed record DemoResult(bool HasDemoData, int WorkoutsCreated, int WorkoutsRemoved);
 
 public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, TimeProvider clock)
@@ -39,6 +45,7 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
             (await store.ListFinishedAsync(userId, ct)).Any(w => w.IsDemo);
         return new TemplatesResponse(
             catalog.Plan.Version,
+            plan.Revision,
             days.Count == 0 ? "" : Next(days, last?.TemplateId),
             days,
             plan.Exercises.Where(e => !e.Deleted).ToList(),
@@ -46,8 +53,10 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
     }
 
     private async Task<ManagedPlan> CurrentPlanAsync(string userId, CancellationToken ct) =>
-        await store.GetPlanAsync(userId, ct) ?? new ManagedPlan(0, catalog.Plan.Exercises,
-            catalog.Plan.Days.Select(d => d with { Version = 1 }).ToList());
+        await store.GetPlanAsync(userId, ct) ?? DefaultPlan();
+
+    private ManagedPlan DefaultPlan() => new(0, catalog.Plan.Exercises,
+        catalog.Plan.Days.Select(d => d with { Version = 1 }).ToList());
 
     private static List<DayTemplate> VisibleDays(ManagedPlan plan) => plan.Days.Where(d => !d.Deleted)
         .Select(d => d with { Exercises = d.Exercises.Where(e => plan.Exercises.Any(x => x.Id == e.Id && !x.Deleted)).ToList() })
@@ -270,19 +279,51 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
         return new HistoryResponse(result);
     }
 
-    public async Task<WorkoutView> StartAsync(string userId, string? templateId, CancellationToken ct)
+    public Task<WorkoutView> StartAsync(string userId, string? templateId, CancellationToken ct) =>
+        StartAsync(userId, templateId, null, ct);
+
+    public async Task<WorkoutView> StartAsync(string userId, string? templateId, OfflineStartRequest? request, CancellationToken ct)
     {
-        var plan = await CurrentPlanAsync(userId, ct);
+        var clientReplay = request?.WorkoutId is not null;
+        if (request?.WorkoutId is { Length: 0 or > 100 } ||
+            (request?.WorkoutId is not null && request.WorkoutId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')))
+            throw new DomainException(400, "Invalid workout ID.");
+
+        if (clientReplay && await store.GetAsync(userId, request!.WorkoutId!, ct) is { } existing)
+            return new WorkoutView(existing, await store.GetSetsAsync(userId, existing.Id, ct));
+
+        ManagedPlan plan;
+        if (clientReplay)
+        {
+            if (request!.PlanRevision is null || request.PlanRevision < 0)
+                throw new DomainException(400, "planRevision is required for an offline workout.");
+            plan = request.PlanRevision == 0
+                ? DefaultPlan()
+                : await store.GetPlanRevisionAsync(userId, request.PlanRevision.Value, ct)
+                    ?? throw new DomainException(409, "The cached plan revision is no longer available. Refresh before retrying.");
+        }
+        else plan = await CurrentPlanAsync(userId, ct);
+
         var day = templateId is null ? null : VisibleDays(plan).FirstOrDefault(d => d.Id == templateId)
             ?? throw new DomainException(400, "Unknown workout template.");
         if (day is null) throw new DomainException(400, "templateId is required.");
         if (day.Exercises.Count == 0) throw new DomainException(400, "Add exercises to this workout before starting it.");
+        if (request?.Exercises is not null && !request.Exercises.SequenceEqual(day.Exercises))
+            throw new DomainException(409, "The cached workout differs from its saved plan revision.");
         if (await store.GetActiveAsync(userId, ct) is not null)
             throw new DomainException(409, "A workout is already active.");
 
-        var w = new Workout(Guid.NewGuid().ToString("N"), day.Id, day.Title, clock.GetUtcNow(),
+        var started = request?.StartedAtUtc ?? clock.GetUtcNow();
+        if (started > clock.GetUtcNow().AddMinutes(5))
+            throw new DomainException(400, "Workout start time cannot be in the future.");
+        var w = new Workout(request?.WorkoutId ?? Guid.NewGuid().ToString("N"), day.Id, day.Title, started,
             null, WorkoutStatus.Active, null, 0, 0, day.Exercises, day.Version, day.IsDemo);
-        await store.CreateAsync(userId, w, ct);
+        if (!await store.CreateAsync(userId, w, ct))
+        {
+            var raced = await store.GetAsync(userId, w.Id, ct);
+            if (raced is not null) return new WorkoutView(raced, await store.GetSetsAsync(userId, raced.Id, ct));
+            throw new DomainException(409, "A workout with this ID already exists.");
+        }
         return new WorkoutView(w, []);
     }
 
@@ -299,7 +340,11 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
         return w;
     }
 
-    public async Task<SetLog> LogSetAsync(string userId, string id, int exercise, int set, int reps, double weightKg, CancellationToken ct)
+    public Task<SetLog> LogSetAsync(string userId, string id, int exercise, int set, int reps, double weightKg, CancellationToken ct) =>
+        LogSetAsync(userId, id, exercise, set, reps, weightKg, null, ct);
+
+    public async Task<SetLog> LogSetAsync(
+        string userId, string id, int exercise, int set, int reps, double weightKg, DateTimeOffset? loggedAtUtc, CancellationToken ct)
     {
         var w = await GetActiveOwnedAsync(userId, id, ct);
         if (exercise < 0 || exercise >= w.Exercises.Count || set < 0 || set >= MaxSetsPerExercise)
@@ -308,7 +353,10 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
         if (double.IsNaN(weightKg) || weightKg < 0 || weightKg > MaxWeightKg || Math.Abs(weightKg * 4 - Math.Round(weightKg * 4)) > 1e-9)
             throw new DomainException(400, $"weightKg must be 0–{MaxWeightKg} in steps of 0.25.");
 
-        var log = new SetLog(exercise, set, reps, weightKg, clock.GetUtcNow(), w.Exercises[exercise].Id);
+        var loggedAt = loggedAtUtc ?? clock.GetUtcNow();
+        if (loggedAt < w.StartedAtUtc || loggedAt > clock.GetUtcNow().AddMinutes(5))
+            throw new DomainException(400, "Set time must be within the workout.");
+        var log = new SetLog(exercise, set, reps, weightKg, loggedAt, w.Exercises[exercise].Id);
         await store.UpsertSetAsync(userId, id, log, ct);
         return log;
     }
@@ -324,10 +372,18 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
     }
 
     /// <summary>User ends the workout: end time = now.</summary>
-    public async Task<WorkoutView> FinishAsync(string userId, string id, CancellationToken ct)
+    public Task<WorkoutView> FinishAsync(string userId, string id, CancellationToken ct) =>
+        FinishAsync(userId, id, null, ct);
+
+    public async Task<WorkoutView> FinishAsync(string userId, string id, DateTimeOffset? endedAtUtc, CancellationToken ct)
     {
-        var w = await GetActiveOwnedAsync(userId, id, ct);
-        return await EndAsync(userId, w, clock.GetUtcNow(), "user", ct);
+        var w = await store.GetAsync(userId, id, ct) ?? throw new DomainException(404, "Workout not found.");
+        if (w.Status == WorkoutStatus.Finished)
+            return new WorkoutView(w, await store.GetSetsAsync(userId, w.Id, ct));
+        var ended = endedAtUtc ?? clock.GetUtcNow();
+        if (ended < w.StartedAtUtc || ended > clock.GetUtcNow().AddMinutes(5))
+            throw new DomainException(400, "Workout end time is invalid.");
+        return await EndAsync(userId, w, ended, "user", ct);
     }
 
     /// <summary>Forgotten workout: end time = last logged set (or start if none).</summary>

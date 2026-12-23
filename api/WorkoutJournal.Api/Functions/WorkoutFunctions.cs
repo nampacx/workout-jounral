@@ -3,13 +3,20 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Configuration;
 using WorkoutJournal.Api.Auth;
+using WorkoutJournal.Api.Plan;
 using WorkoutJournal.Api.Services;
 
 namespace WorkoutJournal.Api.Functions;
 
-public sealed record SetBody(int Reps, double WeightKg);
-public sealed record StartBody(string? TemplateId);
+public sealed record SetBody(int Reps, double WeightKg, DateTimeOffset? LoggedAtUtc);
+public sealed record StartBody(
+    string? TemplateId,
+    string? WorkoutId,
+    DateTimeOffset? StartedAtUtc,
+    int? PlanRevision,
+    IReadOnlyList<ExerciseTemplate>? Exercises);
 public sealed record PositionBody(int CurrentExercise, int CurrentSet);
+public sealed record FinishBody(DateTimeOffset? EndedAtUtc);
 
 public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
 {
@@ -32,6 +39,7 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
 
     private static async Task<T?> Body<T>(HttpRequest req, CancellationToken ct) where T : class
     {
+        if (req.ContentLength == 0) return null;
         try { return await req.ReadFromJsonAsync<T>(ct); }
         catch (System.Text.Json.JsonException) { throw new DomainException(400, "Invalid JSON body."); }
     }
@@ -41,7 +49,7 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
         Run(req, _ =>
         {
             var p = ClientPrincipal.Parse(req.Headers[ClientPrincipal.HeaderName].FirstOrDefault())!;
-            return Task.FromResult<IActionResult>(new OkObjectResult(new { name = p.UserDetails }));
+            return Task.FromResult<IActionResult>(new OkObjectResult(new { name = p.UserDetails, userId = p.UserId }));
         });
 
     [Function("Templates")]
@@ -78,7 +86,9 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
         Run(req, async u =>
         {
             var b = await Body<StartBody>(req, ct);
-            return new ObjectResult(await svc.StartAsync(u, b?.TemplateId, ct)) { StatusCode = 201 };
+            var offline = b?.WorkoutId is null ? null : new OfflineStartRequest(
+                b.WorkoutId, b.StartedAtUtc, b.PlanRevision, b.Exercises);
+            return new ObjectResult(await svc.StartAsync(u, b?.TemplateId, offline, ct)) { StatusCode = 201 };
         });
 
     [Function("DeleteWorkout")]
@@ -96,7 +106,7 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
         Run(req, async u =>
         {
             var b = await Body<SetBody>(req, ct) ?? throw new DomainException(400, "Body required.");
-            return new OkObjectResult(await svc.LogSetAsync(u, id, exercise, set, b.Reps, b.WeightKg, ct));
+            return new OkObjectResult(await svc.LogSetAsync(u, id, exercise, set, b.Reps, b.WeightKg, b.LoggedAtUtc, ct));
         });
 
     [Function("SetPosition")]
@@ -111,7 +121,8 @@ public sealed class WorkoutFunctions(WorkoutService svc, IConfiguration config)
     [Function("FinishWorkout")]
     public Task<IActionResult> Finish([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "workouts/{id}/finish")] HttpRequest req,
         string id, CancellationToken ct) =>
-        Run(req, async u => new OkObjectResult(await svc.FinishAsync(u, id, ct)));
+        Run(req, async u => new OkObjectResult(await svc.FinishAsync(
+            u, id, (await Body<FinishBody>(req, ct))?.EndedAtUtc, ct)));
 
     [Function("CloseWorkout")]
     public Task<IActionResult> Close([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "workouts/{id}/close")] HttpRequest req,

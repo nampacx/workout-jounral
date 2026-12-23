@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import type { Day, History, ManagedPlan, Templates, WorkoutView } from './types';
 import { Home, Picker, ResumePrompt, Summary } from './screens';
 import { Manage } from './Manage';
 import { Runner } from './Runner';
 import { AnalysisHome, DayPicker, DayView, ExercisePicker, ExerciseView } from './analysis';
+import {
+  discardQueuedWorkout, establishOwner, getSyncStatus, localWorkout, networkChanged, pendingId, queueMutation, readSnapshot,
+  saveActive, saveSnapshot, subscribeSync, syncPending, type SyncStatus,
+} from './offline';
 
 type View =
   | { kind: 'loading' }
@@ -30,27 +34,80 @@ export function App() {
   const [history, setHistory] = useState<History | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sync, setSync] = useState<SyncStatus>(getSyncStatus());
 
   const load = useCallback(async () => {
     setView({ kind: 'loading' });
     try {
-      const [t, active] = await Promise.all([api.templates(), api.active()]);
+      let t: Templates;
+      let active: WorkoutView | null;
+      let h: History | undefined;
+      if (navigator.onLine) {
+        const owner = await api.me();
+        await establishOwner(owner);
+        await syncPending();
+        const [remoteTemplates, remoteActive, remoteHistory] = await Promise.all([
+          api.templates(), api.active(), api.history(),
+        ]);
+        const cached = await readSnapshot();
+        t = remoteTemplates;
+        active = getSyncStatus().pending > 0 ? cached.active : remoteActive;
+        h = remoteHistory;
+        await saveSnapshot(t, active, h);
+      } else {
+        const cached = await readSnapshot();
+        if (!cached.templates) throw new Error('Open Workout Journal online once before using it offline.');
+        t = cached.templates;
+        active = cached.active;
+        h = cached.history;
+      }
       setTemplates(t);
-      setView(active ? { kind: 'resume', active } : { kind: 'home' });
+      if (h) setHistory(h);
+      setView(active
+        ? active.workout.status === 'finished' ? { kind: 'summary', done: active } : { kind: 'resume', active }
+        : { kind: 'home' });
     } catch (e) {
-      setView({ kind: 'error', message: (e as Error).message });
+      const cached = await readSnapshot().catch(() => ({ templates: undefined, active: null, history: undefined }));
+      if (cached.templates) {
+        setTemplates(cached.templates);
+        if (cached.history) setHistory(cached.history);
+        setView(cached.active
+          ? cached.active.workout.status === 'finished' ? { kind: 'summary', done: cached.active } : { kind: 'resume', active: cached.active }
+          : { kind: 'home' });
+      } else {
+        setView({ kind: 'error', message: (e as Error).message });
+      }
     }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => subscribeSync(setSync), []);
+  useEffect(() => {
+    const online = () => { void networkChanged(); void load(); };
+    const offline = () => { void networkChanged(); };
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
+    return () => {
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
+    };
+  }, [load]);
 
   const openAnalysis = async () => {
     setView({ kind: 'loading' });
-    try { setHistory(await api.history()); setView({ kind: 'analysis' }); }
+    try {
+      const h = navigator.onLine ? await api.history() : (await readSnapshot()).history;
+      if (!h) throw new Error('History is not available offline yet.');
+      setHistory(h); setView({ kind: 'analysis' });
+    }
     catch (e) { setView({ kind: 'error', message: (e as Error).message }); }
   };
 
   const openManage = async () => {
+    if (!navigator.onLine) {
+      setError('Plan management requires an internet connection.');
+      return;
+    }
     setView({ kind: 'loading' });
     try {
       const [plan, h] = await Promise.all([api.managePlan(), api.history()]);
@@ -67,17 +124,42 @@ export function App() {
   };
 
   const deleteWorkout = (id: string, active: boolean) => {
+    if (!navigator.onLine) {
+      setError('Deletion requires an internet connection.');
+      return;
+    }
     if (!window.confirm('Delete this workout and all its sets? This cannot be undone.')) return;
     void guarded(async () => {
-      await api.deleteWorkout(id);
+      if (active) await syncPending();
+      try { await api.deleteWorkout(id); }
+      catch (exception) {
+        if (!(active && exception instanceof ApiError && exception.status === 404)) throw exception;
+      }
+      if (active) await discardQueuedWorkout(id);
       if (active) await load();
       else setHistory((h) => h && { workouts: h.workouts.filter((w) => w.workout.id !== id) });
     });
   };
 
+  const startWorkout = async (templateId: string) => {
+    if (!templates) return;
+    const day = templates.days.find((item) => item.id === templateId);
+    if (!day) throw new Error('Workout template is no longer available.');
+    const active = localWorkout(day);
+    await saveActive(active);
+    await queueMutation({
+      id: pendingId(), createdAt: new Date().toISOString(), type: 'start', workoutId: active.workout.id,
+      templateId: day.id, startedAtUtc: active.workout.startedAtUtc, planRevision: templates.revision,
+      workout: active,
+    });
+    setView({ kind: 'run', active });
+    void syncPending();
+  };
+
   return (
     <main className={`app ${view.kind === 'manage' ? 'management-app' : ''}`}>
       <header><h1>Workout Journal</h1></header>
+      <SyncBanner status={sync} onRetry={() => { void syncPending(); }} />
       {error && <div role="alert" className="error">{error}</div>}
       {view.kind === 'loading' && <p className="muted">Loading…</p>}
       {view.kind === 'error' && (
@@ -114,7 +196,7 @@ export function App() {
       {view.kind === 'pick' && templates && (
         <Picker
           templates={templates} busy={busy} onBack={() => setView({ kind: 'home' })}
-          onStart={(id) => guarded(async () => setView({ kind: 'run', active: await api.start(id) }))}
+          onStart={(id) => guarded(() => startWorkout(id))}
         />
       )}
       {view.kind === 'run' && templates && (
@@ -148,5 +230,25 @@ export function App() {
           }} />
       )}
     </main>
+  );
+}
+
+function SyncBanner({ status, onRetry }: { status: SyncStatus; onRetry: () => void }) {
+  if (status.phase === 'idle' && status.pending === 0) return null;
+  const message = status.message ?? (status.phase === 'syncing'
+    ? `Syncing ${status.pending} saved ${status.pending === 1 ? 'change' : 'changes'}…`
+    : status.pending > 0
+      ? `${status.pending} ${status.pending === 1 ? 'change is' : 'changes are'} saved on this device`
+      : 'Offline');
+  return (
+    <div className={`sync-banner ${status.phase}`} role="status">
+      <span>{message}</span>
+      {(status.phase === 'offline' || status.phase === 'conflict') && <button onClick={onRetry}>Retry sync</button>}
+      {status.phase === 'needs-auth' && (
+        <button onClick={() => { window.location.href = `/.auth/login/aad?post_login_redirect_uri=${encodeURIComponent(location.pathname)}`; }}>
+          Sign in
+        </button>
+      )}
+    </div>
   );
 }
