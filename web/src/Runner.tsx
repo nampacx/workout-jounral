@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { keyOf, nextPos, prefill, prevPos, roundToQuarter, toMap, type Pos } from './logic';
+import { discardQueuedWorkout, pendingId, queueMutation, saveActive, syncPending } from './offline';
 import type { Day, SetLog, WorkoutView } from './types';
 
 const MAX_SETS = 12;
@@ -31,8 +32,22 @@ export function Runner({ initial, day: planDay, onFinished, onDeleted }: { initi
   useEffect(() => {
     if (posSaved.current.exercise === pos.exercise && posSaved.current.set === pos.set) return;
     posSaved.current = pos;
-    api.position(id, pos.exercise, pos.set).catch(() => { /* best effort */ });
-  }, [pos, id]);
+    void (async () => {
+      try {
+        await saveActive({
+          workout: { ...initial.workout, currentExercise: pos.exercise, currentSet: pos.set },
+          sets: [...logged.values()],
+        });
+        await queueMutation({
+          id: pendingId(), createdAt: new Date().toISOString(), type: 'position', workoutId: id,
+          currentExercise: pos.exercise, currentSet: pos.set,
+        });
+        void syncPending();
+      } catch (exception) {
+        setError(`Position not saved: ${(exception as Error).message}`);
+      }
+    })();
+  }, [pos, id, initial.workout, logged]);
 
   const ex = day.exercises[pos.exercise];
   const isLogged = logged.has(keyOf(pos.exercise, pos.set));
@@ -48,8 +63,21 @@ export function Runner({ initial, day: planDay, onFinished, onDeleted }: { initi
   const save = async () => {
     setSaving(true); setError(null);
     try {
-      const log: SetLog = await api.logSet(id, pos.exercise, pos.set, reps, weight);
-      setLogged((m) => new Map(m).set(keyOf(log.exercise, log.set), log));
+      const log: SetLog = {
+        exercise: pos.exercise, set: pos.set, reps, weightKg: weight, loggedAtUtc: new Date().toISOString(),
+      };
+      const nextLogged = new Map(logged).set(keyOf(log.exercise, log.set), log);
+      setLogged(nextLogged);
+      const active: WorkoutView = {
+        workout: { ...initial.workout, currentExercise: pos.exercise, currentSet: pos.set },
+        sets: [...nextLogged.values()],
+      };
+      await saveActive(active);
+      await queueMutation({
+        id: pendingId(), createdAt: new Date().toISOString(), type: 'set', workoutId: id,
+        exercise: pos.exercise, set: pos.set, reps, weightKg: weight, loggedAtUtc: log.loggedAtUtc,
+      });
+      void syncPending();
       if (next) setPos(next);
     } catch (e) {
       setError(`Not saved: ${(e as Error).message}`);
@@ -58,14 +86,36 @@ export function Runner({ initial, day: planDay, onFinished, onDeleted }: { initi
 
   const end = async () => {
     setSaving(true); setError(null);
-    try { onFinished(await api.finish(id)); }
+    try {
+      const endedAtUtc = new Date().toISOString();
+      const done: WorkoutView = {
+        workout: { ...initial.workout, status: 'finished', endedBy: 'user', endedAtUtc, currentExercise: pos.exercise, currentSet: pos.set },
+        sets: [...logged.values()],
+      };
+      await saveActive(done);
+      await queueMutation({ id: pendingId(), createdAt: new Date().toISOString(), type: 'finish', workoutId: id, endedAtUtc });
+      void syncPending();
+      onFinished(done);
+    }
     catch (e) { setError((e as Error).message); setSaving(false); }
   };
 
   const remove = async () => {
     if (!window.confirm('Delete this workout and all its sets? This cannot be undone.')) return;
+    if (!navigator.onLine) {
+      setError('Deletion requires an internet connection.');
+      return;
+    }
     setSaving(true); setError(null);
-    try { await api.deleteWorkout(id); onDeleted(); }
+    try {
+      await syncPending();
+      try { await api.deleteWorkout(id); }
+      catch (exception) {
+        if (!(exception instanceof ApiError) || exception.status !== 404) throw exception;
+      }
+      await discardQueuedWorkout(id);
+      onDeleted();
+    }
     catch (e) { setError((e as Error).message); setSaving(false); }
   };
 

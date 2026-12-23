@@ -34,13 +34,23 @@ public sealed class TableWorkoutStore : IWorkoutStore
     public async Task<ManagedPlan?> GetPlanAsync(string userId, CancellationToken ct)
     {
         var row = await _plans.GetEntityIfExistsAsync<TableEntity>(userId, "head", cancellationToken: ct);
-        return row.HasValue ? JsonSerializer.Deserialize<ManagedPlan>(row.Value.GetString("Plan"), Json) : null;
+        var entity = row.HasValue ? row.Value! : null;
+        return entity?.GetString("Plan") is { } json ? JsonSerializer.Deserialize<ManagedPlan>(json, Json) : null;
+    }
+
+    public async Task<ManagedPlan?> GetPlanRevisionAsync(string userId, int revision, CancellationToken ct)
+    {
+        var row = await _plans.GetEntityIfExistsAsync<TableEntity>(
+            userId, $"revision-{revision:D10}", cancellationToken: ct);
+        var entity = row.HasValue ? row.Value! : null;
+        return entity?.GetString("Plan") is { } json ? JsonSerializer.Deserialize<ManagedPlan>(json, Json) : null;
     }
 
     public async Task<bool> SavePlanAsync(string userId, ManagedPlan plan, ManagedPlan previous, CancellationToken ct)
     {
         var head = await _plans.GetEntityIfExistsAsync<TableEntity>(userId, "head", cancellationToken: ct);
-        if ((head.HasValue ? head.Value.GetInt32("Revision") : 0) != previous.Revision) return false;
+        var current = head.HasValue ? head.Value! : null;
+        if ((current?.GetInt32("Revision") ?? 0) != previous.Revision) return false;
         var json = JsonSerializer.Serialize(plan, Json);
         // Azure Tables limits each string property to 64 KiB (UTF-16).
         if (json.Length > 30000) throw new Services.DomainException(400, "Plan is too large.");
@@ -51,8 +61,8 @@ public sealed class TableWorkoutStore : IWorkoutStore
             var actions = new List<TableTransactionAction>
             {
                 new TableTransactionAction(TableTransactionActionType.Add, revision),
-                head.HasValue
-                    ? new TableTransactionAction(TableTransactionActionType.UpdateReplace, next, head.Value.ETag)
+                current is not null
+                    ? new TableTransactionAction(TableTransactionActionType.UpdateReplace, next, current.ETag)
                     : new TableTransactionAction(TableTransactionActionType.Add, next)
             };
             if (!head.HasValue) actions.Add(new TableTransactionAction(TableTransactionActionType.Add,
@@ -119,8 +129,18 @@ public sealed class TableWorkoutStore : IWorkoutStore
     public Task<Workout?> GetLastFinishedAsync(string userId, CancellationToken ct) =>
         FirstAsync($"{Pk(userId)} and Status eq '{WorkoutStatus.Finished}'", ct);
 
-    public async Task CreateAsync(string userId, Workout workout, CancellationToken ct) =>
-        await _workouts.AddEntityAsync(ToEntity(userId, workout), ct);
+    public async Task<bool> CreateAsync(string userId, Workout workout, CancellationToken ct)
+    {
+        try
+        {
+            await _workouts.AddEntityAsync(ToEntity(userId, workout), ct);
+            return true;
+        }
+        catch (RequestFailedException e) when (e.Status == 409)
+        {
+            return false;
+        }
+    }
 
     public async Task UpdateAsync(string userId, Workout workout, CancellationToken ct) =>
         await _workouts.UpsertEntityAsync(ToEntity(userId, workout), TableUpdateMode.Replace, ct);

@@ -61,6 +61,8 @@ Run the web tests from `web`:
 npm test
 ```
 
+The web suite uses an in-memory IndexedDB implementation to verify durable offline workout snapshots and ordered start/set/finish replay.
+
 The API integration tests use Azurite on port `10002` when it is running. CI starts the emulator explicitly.
 
 A local web production build needs the no-tenant development switch because provisioning normally supplies `AZURE_TENANT_ID`:
@@ -69,6 +71,17 @@ A local web production build needs the no-tenant development switch because prov
 cd web
 SWA_ALLOW_NO_TENANT=1 npm run build
 ```
+
+The production build generates the PWA manifest and service worker. Open the built app through Static Web Apps rather than `file://` when testing installation, because manifests and service workers require HTTPS or localhost.
+
+### Manual Android PWA check
+
+1. Sign in online in Chrome and wait for the home screen, plan, and history to load.
+2. Install the app from **Install app** or **Add to Home screen**.
+3. Launch it from the installed icon, enable airplane mode, and start, log, finish, close, and reopen a workout.
+4. Reconnect and confirm the workout appears once in history and the unsynced-change banner clears.
+
+An expired Entra session blocks synchronization until the user signs in again; the pending local workout must remain available on the device.
 
 ## Local monitoring
 

@@ -13,10 +13,15 @@ The third goal is to keep the deployment deliberately approachable: the project 
 
 - Plan a reusable workout split and edit tagged exercises in a desktop-friendly management workspace.
 - Log reps and weights from a phone or desktop.
+- Install the app on Android or desktop and start, log, and finish workouts without a connection; reconnect to synchronize saved changes.
 - Resume active sessions or close workouts you forgot to finish.
 - Review workout history, estimated 1RM trends, rep ranges, records, and progress between sessions.
 - Generate an optional, clearly marked demo plan with sample history, then remove only that demo data later.
 - Keep each user's data private behind Microsoft Entra sign-in and an `athlete` role.
+
+To prepare the PWA for offline use, sign in once while online and let the latest plan and history load. Plan management, deletion, and demo-data changes remain online-only. An offline workout is stored on that browser/device until it reconnects and the queue finishes synchronizing.
+
+On Android Chrome, open the app, choose **Install app** (or **Add to Home screen**), and launch it from the installed icon. A later sign-in may still be required if the Entra session expires.
 
 ## 🧱 How it works
 

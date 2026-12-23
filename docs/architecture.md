@@ -10,6 +10,10 @@ Browser ─► Static Web App (Standard, Entra sign-in, role "athlete")
 
 The browser talks only to Static Web Apps. `/api/*` requests are proxied to the linked Function App, which connects to Table Storage through managed identity.
 
+The web app is a Progressive Web App. A service worker precaches the versioned app shell and static assets, while IndexedDB stores authenticated templates, active workouts, history, and an ordered mutation queue for workout execution. The service worker deliberately does not cache `/api/*` or `/.auth/*`; authenticated domain data remains in IndexedDB and is scoped to the user ID returned by `/api/me`.
+
+Workout execution is local-first: the browser creates a workout from a cached plan revision, persists each set or position immediately, and queues replay in order. On reconnect, the API accepts the client-created workout ID as an idempotency key, validates the cached exercise snapshot against an immutable plan revision, and finishes the workout only after its earlier queued writes succeed. Expired authentication or conflicts pause the queue without deleting pending workout data. Plan management and non-workout deletion remain network-only.
+
 ## Security model
 
 - Microsoft Entra provides single-tenant sign-in, so only accounts in the configured tenant can sign in.

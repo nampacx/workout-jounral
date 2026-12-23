@@ -13,10 +13,14 @@ public sealed class InMemoryStore : IWorkoutStore
     public readonly Dictionary<(string, string, int, int), SetLog> Sets = new();
 
     public readonly Dictionary<string, ManagedPlan> Plans = new();
+    public readonly Dictionary<(string UserId, int Revision), ManagedPlan> PlanRevisions = new();
     public Task<ManagedPlan?> GetPlanAsync(string u, CancellationToken ct) => Task.FromResult(Plans.GetValueOrDefault(u));
+    public Task<ManagedPlan?> GetPlanRevisionAsync(string u, int revision, CancellationToken ct) =>
+        Task.FromResult(PlanRevisions.GetValueOrDefault((u, revision)));
     public Task<bool> SavePlanAsync(string u, ManagedPlan plan, ManagedPlan previous, CancellationToken ct)
     {
         if ((Plans.GetValueOrDefault(u)?.Revision ?? 0) != previous.Revision) return Task.FromResult(false);
+        PlanRevisions[(u, plan.Revision)] = plan;
         Plans[u] = plan; return Task.FromResult(true);
     }
     public Task<Workout?> GetActiveAsync(string u, CancellationToken ct) =>
@@ -26,7 +30,11 @@ public sealed class InMemoryStore : IWorkoutStore
     public Task<Workout?> GetLastFinishedAsync(string u, CancellationToken ct) =>
         Task.FromResult(Workouts.Where(w => w.Key.Item1 == u && w.Value.Status == "finished")
             .OrderByDescending(w => w.Value.StartedAtUtc).Select(w => w.Value).FirstOrDefault());
-    public Task CreateAsync(string u, Workout w, CancellationToken ct) { Workouts[(u, w.Id)] = w; return Task.CompletedTask; }
+    public Task<bool> CreateAsync(string u, Workout w, CancellationToken ct)
+    {
+        if (!Workouts.TryAdd((u, w.Id), w)) return Task.FromResult(false);
+        return Task.FromResult(true);
+    }
     public Task UpdateAsync(string u, Workout w, CancellationToken ct) { Workouts[(u, w.Id)] = w; return Task.CompletedTask; }
     public Task DeleteAsync(string u, Workout w, CancellationToken ct)
     {
@@ -88,6 +96,32 @@ public class ServiceTests
     {
         var ex = await Assert.ThrowsAsync<DomainException>(() => _svc.StartAsync("u1", "nope", _ct));
         Assert.Equal(400, ex.Status);
+    }
+
+    [Fact]
+    public async Task Offline_start_and_finish_are_replay_safe()
+    {
+        var templates = await _svc.GetTemplatesAsync("u1", _ct);
+        var day = templates.Days.Single(d => d.Id == "day1");
+        var started = _clock.GetUtcNow();
+        var request = new OfflineStartRequest("offline-workout", started, templates.Revision, day.Exercises);
+
+        var first = await _svc.StartAsync("u1", day.Id, request, _ct);
+        _clock.Advance(TimeSpan.FromMinutes(40));
+        var repeated = await _svc.StartAsync("u1", day.Id, request, _ct);
+        Assert.Equal(first.Workout.Id, repeated.Workout.Id);
+        Assert.Single(_store.Workouts);
+
+        var loggedAt = started.AddMinutes(10);
+        await _svc.LogSetAsync("u1", first.Workout.Id, 0, 0, 8, 40, loggedAt, _ct);
+        await _svc.LogSetAsync("u1", first.Workout.Id, 0, 0, 8, 40, loggedAt, _ct);
+        Assert.Single(_store.Sets);
+
+        var endedAt = started.AddMinutes(35);
+        var finished = await _svc.FinishAsync("u1", first.Workout.Id, endedAt, _ct);
+        var replayed = await _svc.FinishAsync("u1", first.Workout.Id, endedAt, _ct);
+        Assert.Equal(finished.Workout.EndedAtUtc, replayed.Workout.EndedAtUtc);
+        Assert.Equal("finished", replayed.Workout.Status);
     }
 
     [Fact]

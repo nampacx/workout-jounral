@@ -24,6 +24,9 @@ button.big { width:100%; min-height: 54px; }
 .stepper button { font-size:1.5rem; height:54px; padding:0; }
 .split { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; }
 .error { background:#7f1d1d; color:#fecaca; padding:.6rem .8rem; border-radius:10px; margin:.5rem 0; }
+.sync-banner { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding:.55rem .7rem; margin:-.2rem 0 .75rem; border:1px solid #475569; border-radius:10px; background:#1e293b; color:#cbd5e1; font-size:.82rem; }
+.sync-banner.needs-auth, .sync-banner.conflict { border-color:#f59e0b; color:#fde68a; }
+.sync-banner button { min-height:34px; margin:0; padding:.35rem .65rem; white-space:nowrap; font-size:.8rem; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:.3rem 1rem; } dt { color:var(--muted); } dd { margin:0; font-weight:600; }
 /* analysis */
 .tabs { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; }
