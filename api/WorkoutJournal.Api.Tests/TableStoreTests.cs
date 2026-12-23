@@ -46,9 +46,10 @@ public class TableStoreTests
         var ct = CancellationToken.None;
         var t0 = DateTimeOffset.UtcNow;
 
-        var w = new Workout("w1", "day1", "Day 1 – Chest", t0, null, WorkoutStatus.Active, null, 0, 0, []);
+        var w = new Workout("w1", "day1", "Day 1 – Chest", t0, null, WorkoutStatus.Active, null, 0, 0, [], IsDemo: true);
         await store.CreateAsync(u, w, ct);
         Assert.Equal("w1", (await store.GetActiveAsync(u, ct))!.Id);
+        Assert.True((await store.GetActiveAsync(u, ct))!.IsDemo);
         Assert.Null(await store.GetLastFinishedAsync(u, ct));
 
         var snap = new[] { new ExerciseTemplate("flat-chest-press", "Flat Chest Press", 5, 4, 8, 120) };
@@ -118,13 +119,15 @@ public class TableStoreTests
         await store.EnsureTablesAsync();
         var u = "user-" + Guid.NewGuid().ToString("N");
         var ct = CancellationToken.None;
-        var p0 = new ManagedPlan(0, [new ExerciseDef("a", "A")], []);
+        var p0 = new ManagedPlan(0, [new ExerciseDef("a", "A", Tags: ["Chest"], IsDemo: true)], []);
         var p1 = p0 with { Revision = 1 };
         Assert.Null(await store.GetPlanAsync(u, ct));
         Assert.True(await store.SavePlanAsync(u, p1, p0, ct));
         Assert.False(await store.SavePlanAsync(u, p1 with { Revision = 1 }, p0, ct));
         Assert.True(await store.SavePlanAsync(u, p1 with { Revision = 2 }, p1, ct));
         Assert.Equal(2, (await store.GetPlanAsync(u, ct))!.Revision);
+        Assert.Equal(["Chest"], (await store.GetPlanAsync(u, ct))!.Exercises.Single().Tags);
+        Assert.True((await store.GetPlanAsync(u, ct))!.Exercises.Single().IsDemo);
         var table = new TableServiceClient(conn).GetTableClient("WorkoutPlans");
         var versions = new List<int>();
         await foreach (var row in table.QueryAsync<TableEntity>(r => r.PartitionKey == u && r.RowKey != "head", cancellationToken: ct))

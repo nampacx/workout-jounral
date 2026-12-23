@@ -38,6 +38,8 @@ erDiagram
     EXERCISE {
         string id PK "stable slug, e.g. deadlift"
         string name "display only"
+        string[] tags "free-form muscle groups/categories"
+        bool isDemo "server-owned sample data marker"
     }
     DAY {
         string id PK "day1..day5"
@@ -59,6 +61,7 @@ erDiagram
         string status "active | finished"
         datetime startedAtUtc
         datetime endedAtUtc
+        bool isDemo "server-owned sample session"
         int currentExercise
         int currentSet
         json exercises "snapshot"
@@ -76,5 +79,9 @@ erDiagram
 ```
 
 Each user starts with the embedded plan and can manage workouts and exercises from the home screen. Saving changes publishes a new plan version; new sessions use the latest version. Deleted exercises are hidden, while previously logged sets remain in history.
+
+Exercise tags are catalog metadata and do not become part of a workout snapshot. Historical exercise identity still comes from `exerciseId`, and display names continue to resolve independently of later plan edits.
+
+The optional demo pack is additive and user-scoped. Exercises, workout templates, and sample sessions carry an explicit server-owned `isDemo` marker. The seed operation uses deterministic IDs so retries are idempotent; the clear operation removes only marked demo records and preserves user-created plans, sessions, and sets. Clients cannot claim or change ownership markers through the normal plan endpoint.
 
 `WorkoutPlans` stores immutable plan revisions and a current head per user. `Workouts` stores sessions, and `SetLogs` stores individual sets. Concurrent plan edits are rejected and must be reloaded. Serialized plans are limited to 30,000 characters.

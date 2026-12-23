@@ -7,6 +7,10 @@ All endpoints require the Static Web Apps `athlete` role. The API identifies the
 - `GET /api/manage/plan` — read the current plan.
 - `PUT /api/manage/plan` — update the plan with revision checking.
 - `GET /api/templates` — list the available workout templates.
+- `POST /api/demo` — idempotently add the server-owned demo exercise/workout pack and finished sample sessions.
+- `DELETE /api/demo` — remove only server-owned demo plan entities and sessions. This returns `409` while a demo workout is active.
+
+Exercise definitions accept a `tags` array. Tags are trimmed and deduplicated case-insensitively; an exercise can have at most 12 tags of 40 characters each. Existing plans that do not contain tags remain valid. Clients cannot create or claim the server-owned `isDemo` marker through plan saves.
 
 ## Workouts
 
@@ -25,3 +29,5 @@ All endpoints require the Static Web Apps `athlete` role. The API identifies the
 Start and end timestamps are assigned by the server in UTC. Sets beyond the plan are accepted up to 12 per exercise, allowing ramp sets and 1RM attempts.
 
 The UI asks for confirmation before deletion. Delete an active workout from the workout or resume screen, or delete a finished session under **Analysis → Workouts**. Deletion updates the analysis and next-workout suggestion.
+
+Demo seed records use deterministic IDs and explicit `isDemo` markers. Seeding retries add missing sample records without duplicating an existing pack, and clearing it does not delete user-created plans or workouts.

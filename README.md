@@ -11,10 +11,11 @@ The third goal is to keep the deployment deliberately approachable: the project 
 
 ## What you can do
 
-- Plan a reusable workout split and edit its exercises.
+- Plan a reusable workout split and edit tagged exercises in a desktop-friendly management workspace.
 - Log reps and weights from a phone or desktop.
 - Resume active sessions or close workouts you forgot to finish.
 - Review workout history, estimated 1RM trends, rep ranges, records, and progress between sessions.
+- Generate an optional, clearly marked demo plan with sample history, then remove only that demo data later.
 - Keep each user's data private behind Microsoft Entra sign-in and an `athlete` role.
 
 ## 🧱 How it works

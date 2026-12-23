@@ -18,3 +18,19 @@ describe('delete workout', () => {
     await expect(request).rejects.toThrow('Workout not found.');
   });
 });
+
+describe('demo data', () => {
+  it('uses authenticated seed and clear endpoints', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ hasDemoData: true, workoutsCreated: 6, workoutsRemoved: 0 })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ hasDemoData: false, workoutsCreated: 0, workoutsRemoved: 6 })));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(api.seedDemo()).resolves.toMatchObject({ hasDemoData: true, workoutsCreated: 6 });
+    await expect(api.clearDemo()).resolves.toMatchObject({ hasDemoData: false, workoutsRemoved: 6 });
+    expect(fetch.mock.calls[0][0]).toBe('/api/demo');
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'same-origin' });
+    expect(fetch.mock.calls[1][0]).toBe('/api/demo');
+    expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'DELETE', credentials: 'same-origin' });
+  });
+});

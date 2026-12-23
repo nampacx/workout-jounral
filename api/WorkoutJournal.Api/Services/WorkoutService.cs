@@ -8,13 +8,19 @@ public sealed class DomainException(int status, string message) : Exception(mess
     public int Status { get; } = status;
 }
 
-public sealed record TemplatesResponse(string Version, string SuggestedTemplateId, IReadOnlyList<DayTemplate> Days, IReadOnlyList<ExerciseDef> Exercises);
+public sealed record TemplatesResponse(
+    string Version,
+    string SuggestedTemplateId,
+    IReadOnlyList<DayTemplate> Days,
+    IReadOnlyList<ExerciseDef> Exercises,
+    bool HasDemoData);
 public sealed record WorkoutView(Workout Workout, IReadOnlyList<SetLog> Sets);
 public sealed record HistorySet(int Exercise, string ExerciseId, string Name, int Set, int Reps, double WeightKg, DateTimeOffset LoggedAtUtc);
 public sealed record HistoryWorkout(Workout Workout, IReadOnlyList<HistorySet> Sets);
 public sealed record HistoryResponse(IReadOnlyList<HistoryWorkout> Workouts);
 public sealed record ManagePlanResponse(int Revision, IReadOnlyList<ExerciseDef> Exercises, IReadOnlyList<DayTemplate> Days);
 public sealed record ManagePlanRequest(int Revision, IReadOnlyList<ExerciseDef> Exercises, IReadOnlyList<DayTemplate> Days);
+public sealed record DemoResult(bool HasDemoData, int WorkoutsCreated, int WorkoutsRemoved);
 
 public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, TimeProvider clock)
 {
@@ -28,7 +34,15 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
         var last = await store.GetLastFinishedAsync(userId, ct);
         var plan = await CurrentPlanAsync(userId, ct);
         var days = VisibleDays(plan);
-        return new TemplatesResponse(catalog.Plan.Version, days.Count == 0 ? "" : Next(days, last?.TemplateId), days, plan.Exercises.Where(e => !e.Deleted).ToList());
+        var hasDemoData = plan.Exercises.Any(e => e.IsDemo && !e.Deleted) ||
+            plan.Days.Any(d => d.IsDemo && !d.Deleted) ||
+            (await store.ListFinishedAsync(userId, ct)).Any(w => w.IsDemo);
+        return new TemplatesResponse(
+            catalog.Plan.Version,
+            days.Count == 0 ? "" : Next(days, last?.TemplateId),
+            days,
+            plan.Exercises.Where(e => !e.Deleted).ToList(),
+            hasDemoData);
     }
 
     private async Task<ManagedPlan> CurrentPlanAsync(string userId, CancellationToken ct) =>
@@ -52,13 +66,18 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
         return new ManagePlanResponse(p.Revision, p.Exercises, p.Days);
     }
 
-    public async Task<ManagePlanResponse> SaveManagePlanAsync(string userId, ManagePlanRequest request, CancellationToken ct)
+    public Task<ManagePlanResponse> SaveManagePlanAsync(string userId, ManagePlanRequest request, CancellationToken ct) =>
+        SaveManagePlanAsync(userId, request, allowDemoMarkers: false, ct);
+
+    private async Task<ManagePlanResponse> SaveManagePlanAsync(
+        string userId, ManagePlanRequest request, bool allowDemoMarkers, CancellationToken ct)
     {
         var old = await CurrentPlanAsync(userId, ct);
         if (request.Revision != old.Revision) throw new DomainException(409, "This plan changed elsewhere. Reload and try again.");
         if (request.Exercises is null || request.Days is null) throw new DomainException(400, "Exercises and workouts are required.");
         if (request.Exercises.Count > 300 || request.Days.Count > 100) throw new DomainException(400, "Plan exceeds size limits.");
-        if (request.Exercises.Any(e => e is null || string.IsNullOrWhiteSpace(e.Id) || e.Id.Length > 100 || string.IsNullOrWhiteSpace(e.Name) || e.Name.Length > 200) ||
+        if (request.Exercises.Any(e => e is null || string.IsNullOrWhiteSpace(e.Id) || e.Id.Length > 100 || string.IsNullOrWhiteSpace(e.Name) || e.Name.Length > 200 ||
+                e.Tags is { Count: > 12 } || e.Tags?.Any(t => string.IsNullOrWhiteSpace(t) || t.Length > 40) == true) ||
             request.Exercises.Select(e => e.Id).Distinct(StringComparer.Ordinal).Count() != request.Exercises.Count ||
             request.Days.Any(d => d is null || string.IsNullOrWhiteSpace(d.Id) || d.Id.Length > 100 || d.Title?.Length > 200 || d.Name?.Length > 200 || string.IsNullOrWhiteSpace(d.Title) || string.IsNullOrWhiteSpace(d.Name) || d.Exercises is null || d.Exercises.Count > 100) ||
             request.Days.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count() != request.Days.Count ||
@@ -66,7 +85,16 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
             throw new DomainException(400, "Invalid plan data.");
 
         // A deleted exercise stays in the catalog permanently; its old sets remain resolvable.
-        var submitted = request.Exercises.ToDictionary(e => e.Id);
+        var oldExercises = old.Exercises.ToDictionary(e => e.Id);
+        var submitted = request.Exercises.ToDictionary(
+            e => e.Id,
+            e => e with
+            {
+                Tags = NormalizeTags(e.Tags),
+                IsDemo = allowDemoMarkers
+                    ? e.IsDemo
+                    : oldExercises.GetValueOrDefault(e.Id)?.IsDemo ?? false
+            });
         foreach (var removed in old.Exercises.Where(e => !submitted.ContainsKey(e.Id))) submitted[removed.Id] = removed with { Deleted = true };
         var oldDays = old.Days.ToDictionary(d => d.Id);
         var requestedDays = request.Days.Concat(old.Days.Where(d => !request.Days.Any(x => x.Id == d.Id)).Select(d => d with { Deleted = true }));
@@ -78,12 +106,142 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
                 .Select(e => e with { Name = submitted[e.Id].Name }).ToList();
             var changed = previous is null || previous.Name != d.Name || previous.Title != d.Title || previous.Deleted != d.Deleted ||
                 !previous.Exercises.SequenceEqual(exercises);
-            return d with { Exercises = exercises, Version = changed ? (previous?.Version ?? 0) + 1 : previous!.Version };
+            return d with
+            {
+                Exercises = exercises,
+                Version = changed ? (previous?.Version ?? 0) + 1 : previous!.Version,
+                IsDemo = allowDemoMarkers ? d.IsDemo : previous?.IsDemo ?? false
+            };
         }).ToList();
         var plan = new ManagedPlan(old.Revision + 1, submitted.Values.OrderBy(e => e.Id).ToList(), days);
         if (System.Text.Json.JsonSerializer.Serialize(plan).Length > 30000) throw new DomainException(400, "Plan is too large.");
         if (!await store.SavePlanAsync(userId, plan, old, ct)) throw new DomainException(409, "This plan changed elsewhere. Reload and try again.");
         return new ManagePlanResponse(plan.Revision, plan.Exercises, plan.Days);
+    }
+
+    private static IReadOnlyList<string> NormalizeTags(IReadOnlyList<string>? tags)
+    {
+        if (tags is null) return [];
+        var normalized = new List<string>();
+        foreach (var tag in tags)
+        {
+            var trimmed = tag.Trim();
+            if (!normalized.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) normalized.Add(trimmed);
+        }
+        return normalized;
+    }
+
+    public async Task<DemoResult> SeedDemoAsync(string userId, CancellationToken ct)
+    {
+        var old = await CurrentPlanAsync(userId, ct);
+        var exercises = old.Exercises.ToList();
+        foreach (var demo in DemoExercises())
+        {
+            var existingIndex = exercises.FindIndex(e => e.Id == demo.Id);
+            if (existingIndex < 0) exercises.Add(demo);
+            else exercises[existingIndex] = demo;
+        }
+
+        var days = old.Days.ToList();
+        var exerciseById = exercises.ToDictionary(e => e.Id);
+        foreach (var demo in DemoDays(exerciseById))
+        {
+            var existingIndex = days.FindIndex(d => d.Id == demo.Id);
+            if (existingIndex < 0) days.Add(demo);
+            else days[existingIndex] = demo with { Version = days[existingIndex].Version };
+        }
+
+        var planChanged = !System.Text.Json.JsonSerializer.Serialize(old.Exercises).Equals(
+                              System.Text.Json.JsonSerializer.Serialize(exercises), StringComparison.Ordinal) ||
+                          !System.Text.Json.JsonSerializer.Serialize(old.Days).Equals(
+                              System.Text.Json.JsonSerializer.Serialize(days), StringComparison.Ordinal);
+        if (planChanged)
+            await SaveManagePlanAsync(userId, new ManagePlanRequest(old.Revision, exercises, days), allowDemoMarkers: true, ct);
+
+        var existingIds = (await store.ListFinishedAsync(userId, ct)).Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
+        if (await store.GetActiveAsync(userId, ct) is { } active) existingIds.Add(active.Id);
+        var demoDays = (await CurrentPlanAsync(userId, ct)).Days.Where(d => d.IsDemo && !d.Deleted).ToList();
+        var created = 0;
+        var now = clock.GetUtcNow();
+        foreach (var (day, dayIndex) in demoDays.Select((day, index) => (day, index)))
+        {
+            for (var session = 0; session < 3; session++)
+            {
+                var id = $"demo-{dayIndex + 1}-{session + 1}";
+                if (existingIds.Contains(id)) continue;
+                var started = now.Date.AddDays(-16 + dayIndex * 2 + session * 4).AddHours(18);
+                var ended = started.AddMinutes(48 + day.Exercises.Count * 4);
+                var workout = new Workout(id, day.Id, day.Title, started, ended, WorkoutStatus.Finished, "user",
+                    0, 0, day.Exercises, day.Version, true);
+                await store.UpdateAsync(userId, workout, ct);
+                foreach (var (exercise, exerciseIndex) in day.Exercises.Select((exercise, index) => (exercise, index)))
+                {
+                    for (var set = 0; set < Math.Min(exercise.Sets, 3); set++)
+                    {
+                        var baseWeight = 20 + exerciseIndex * 12;
+                        var weightKg = baseWeight + session * 2.5 + (set == 2 ? -2.5 : 0);
+                        var reps = exercise.RepsMax - Math.Max(0, set - session);
+                        await store.UpsertSetAsync(userId, id, new SetLog(
+                            exerciseIndex, set, reps, weightKg, started.AddMinutes(exerciseIndex * 10 + set * 2), exercise.Id), ct);
+                    }
+                }
+                created++;
+            }
+        }
+        return new DemoResult(true, created, 0);
+    }
+
+    public async Task<DemoResult> ClearDemoAsync(string userId, CancellationToken ct)
+    {
+        if (await store.GetActiveAsync(userId, ct) is { IsDemo: true })
+            throw new DomainException(409, "Finish or delete the active demo workout before clearing demo data.");
+
+        var removed = 0;
+        foreach (var workout in (await store.ListFinishedAsync(userId, ct)).Where(w => w.IsDemo).ToList())
+        {
+            await store.DeleteAsync(userId, workout, ct);
+            removed++;
+        }
+
+        var old = await CurrentPlanAsync(userId, ct);
+        var hasDemoPlan = old.Exercises.Any(e => e.IsDemo && !e.Deleted) || old.Days.Any(d => d.IsDemo && !d.Deleted);
+        if (hasDemoPlan)
+        {
+            var exercises = old.Exercises.Select(e => e.IsDemo ? e with { Deleted = true } : e).ToList();
+            var days = old.Days.Select(d => d.IsDemo ? d with { Deleted = true } : d).ToList();
+            await SaveManagePlanAsync(userId, new ManagePlanRequest(old.Revision, exercises, days), ct);
+        }
+        return new DemoResult(false, 0, removed);
+    }
+
+    private static IReadOnlyList<ExerciseDef> DemoExercises() =>
+    [
+        new("demo-flat-press", "Demo Flat Chest Press", Tags: ["Chest"], IsDemo: true),
+        new("demo-shoulder-press", "Demo Shoulder Press", Tags: ["Shoulders"], IsDemo: true),
+        new("demo-pulldown", "Demo Lat Pulldown", Tags: ["Back"], IsDemo: true),
+        new("demo-squat", "Demo Goblet Squat", Tags: ["Legs", "Compound"], IsDemo: true),
+        new("demo-curl", "Demo Biceps Curl", Tags: ["Arms"], IsDemo: true),
+    ];
+
+    private static IReadOnlyList<DayTemplate> DemoDays(IReadOnlyDictionary<string, ExerciseDef> exercises)
+    {
+        static ExerciseTemplate Ex(IReadOnlyDictionary<string, ExerciseDef> byId, string id, int sets, int min, int max, int rest) =>
+            new(id, byId[id].Name, sets, min, max, rest);
+
+        return
+        [
+            new DayTemplate("demo-upper", "Demo Upper Body", "Demo – Upper Body",
+            [
+                Ex(exercises, "demo-flat-press", 3, 8, 12, 90),
+                Ex(exercises, "demo-shoulder-press", 3, 8, 12, 90),
+                Ex(exercises, "demo-pulldown", 3, 10, 14, 75),
+            ], IsDemo: true),
+            new DayTemplate("demo-lower-arms", "Demo Legs & Arms", "Demo – Legs & Arms",
+            [
+                Ex(exercises, "demo-squat", 3, 8, 12, 120),
+                Ex(exercises, "demo-curl", 3, 10, 15, 60),
+            ], IsDemo: true),
+        ];
     }
 
     public async Task<WorkoutView?> GetActiveAsync(string userId, CancellationToken ct)
@@ -123,7 +281,7 @@ public sealed class WorkoutService(IWorkoutStore store, PlanCatalog catalog, Tim
             throw new DomainException(409, "A workout is already active.");
 
         var w = new Workout(Guid.NewGuid().ToString("N"), day.Id, day.Title, clock.GetUtcNow(),
-            null, WorkoutStatus.Active, null, 0, 0, day.Exercises, day.Version);
+            null, WorkoutStatus.Active, null, 0, 0, day.Exercises, day.Version, day.IsDemo);
         await store.CreateAsync(userId, w, ct);
         return new WorkoutView(w, []);
     }

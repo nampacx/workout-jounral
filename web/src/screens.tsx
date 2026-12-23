@@ -23,13 +23,38 @@ function MobileConnect() {
   );
 }
 
-export function Home({ onStart, onAnalysis, onManage }: { onStart: () => void; onAnalysis: () => void; onManage?: () => void }) {
+export function Home({ onStart, onAnalysis, onManage, busy = false, hasDemoData = false, onSeedDemo, onClearDemo }: {
+  onStart: () => void;
+  onAnalysis: () => void;
+  onManage?: () => void;
+  busy?: boolean;
+  hasDemoData?: boolean;
+  onSeedDemo?: () => void;
+  onClearDemo?: () => void;
+}) {
   return (
     <section>
       <p className="muted">Ready when you are.</p>
       <button className="primary big" onClick={onStart}>Start new workout</button>
       <button className="big" onClick={onAnalysis}>Analysis</button>
       <button className="big" onClick={onManage}>Manage workouts and exercises</button>
+      {hasDemoData ? (
+        <div className="card demo-card">
+          <span className="badge demo-badge">demo</span>
+          <h2>Sample plan is active</h2>
+          <p className="muted">Explore tagged exercises, workout history, records, and progress with the generated sample sessions.</p>
+          <button disabled={busy || !onClearDemo} onClick={() => {
+            if (window.confirm('Clear the generated demo exercises, workouts, and sessions? Your own data will not be changed.')) onClearDemo?.();
+          }}>Clear demo data</button>
+        </div>
+      ) : (
+        <div className="card demo-card">
+          <span className="eyebrow">Try the full workflow</span>
+          <h2>Explore with demo data</h2>
+          <p className="muted">Generate a tagged sample plan and realistic workout history. You can remove only the demo data later.</p>
+          <button disabled={busy || !onSeedDemo} onClick={onSeedDemo}>Generate demo workouts</button>
+        </div>
+      )}
       <MobileConnect />
       <p><a href="/.auth/logout">Sign out</a></p>
     </section>
