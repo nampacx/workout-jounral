@@ -12,15 +12,20 @@ const COMMON_TAGS = ['Arms', 'Back', 'Chest', 'Compound', 'Core', 'Legs', 'Shoul
 type Tab = 'exercises' | 'workouts';
 type HistoryTarget = { kind: 'exercise'; id: string; name: string } | { kind: 'workout'; day: Day };
 
-function TagEditor({ id, tags, suggestions, onChange }: {
-  id: string; tags: string[]; suggestions: string[]; onChange: (tags: string[]) => void;
+function TagEditor({ id, tags, suggestions, onChange, onDraftChange }: {
+  id: string;
+  tags: string[];
+  suggestions: string[];
+  onChange: (tags: string[]) => void;
+  onDraftChange?: (draft: string) => void;
 }) {
   const [draft, setDraft] = useState('');
   const add = () => {
     const tag = draft.trim();
-    if (!tag || tags.some((item) => item.toLocaleLowerCase() === tag.toLocaleLowerCase())) return;
+    if (!tag || tags.length >= 12 || tags.some((item) => item.toLocaleLowerCase() === tag.toLocaleLowerCase())) return;
     onChange([...tags, tag]);
     setDraft('');
+    onDraftChange?.('');
   };
   return (
     <div className="tag-editor">
@@ -41,7 +46,10 @@ function TagEditor({ id, tags, suggestions, onChange }: {
           maxLength={40}
           placeholder="Add tag"
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            onDraftChange?.(event.target.value);
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') { event.preventDefault(); add(); }
           }}
@@ -51,6 +59,64 @@ function TagEditor({ id, tags, suggestions, onChange }: {
           {suggestions.filter((tag) => !tags.includes(tag)).map((tag) => <option key={tag} value={tag} />)}
         </datalist>
       </div>
+    </div>
+  );
+}
+
+function ExerciseCreateDialog({ suggestions, name, tags, onNameChange, onTagsChange, onDraftChange, onCreate, onClose }: {
+  suggestions: string[];
+  name: string;
+  tags: string[];
+  onNameChange: (name: string) => void;
+  onTagsChange: (tags: string[]) => void;
+  onDraftChange: (draft: string) => void;
+  onCreate: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="exercise-create-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="exercise-create-dialog" role="dialog" aria-modal="true" aria-labelledby="exercise-create-title">
+        <div className="exercise-create-head">
+          <div>
+            <p className="eyebrow">Reusable catalog</p>
+            <h2 id="exercise-create-title">Add exercise</h2>
+          </div>
+          <IconButton icon="close" label="Close add exercise popup" onClick={onClose} />
+        </div>
+        <form onSubmit={(event) => { event.preventDefault(); onCreate(); }}>
+          <label className="exercise-create-field">
+            Exercise name
+            <input
+              autoFocus
+              required
+              maxLength={200}
+              placeholder="e.g. Incline bench press"
+              value={name}
+              onChange={(event) => onNameChange(event.target.value)}
+            />
+          </label>
+          <div className="exercise-create-tags">
+            <span className="exercise-create-label">Tags</span>
+            <TagEditor
+              id="new-exercise"
+              tags={tags}
+              suggestions={suggestions}
+              onChange={onTagsChange}
+              onDraftChange={onDraftChange}
+            />
+          </div>
+          <div className="exercise-create-actions">
+            <button type="button" onClick={onClose}>Cancel</button>
+            <button type="submit" className="primary" disabled={!name.trim()}>Create exercise</button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }
@@ -155,6 +221,9 @@ export function Manage({ initial, history = { workouts: [] }, onBack, onOpenExer
   const [search, setSearch] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [exerciseName, setExerciseName] = useState('');
+  const [exerciseTags, setExerciseTags] = useState<string[]>([]);
+  const [exerciseTagDraft, setExerciseTagDraft] = useState('');
+  const [exerciseDialogOpen, setExerciseDialogOpen] = useState(false);
   const [workoutName, setWorkoutName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -191,11 +260,20 @@ export function Manage({ initial, history = { workouts: [] }, onBack, onOpenExer
   const leave = (action: () => void) => {
     if (!dirty || window.confirm('Leave without saving these changes?')) action();
   };
+  const closeExerciseDialog = () => {
+    setExerciseDialogOpen(false);
+    setExerciseName('');
+    setExerciseTags([]);
+    setExerciseTagDraft('');
+  };
   const addExercise = () => {
     const name = exerciseName.trim();
     if (!name) return;
-    change({ ...plan, exercises: [...plan.exercises, { id: crypto.randomUUID(), name, tags: [] }] });
-    setExerciseName('');
+    const tags = [...exerciseTags];
+    const pendingTag = exerciseTagDraft.trim();
+    if (pendingTag && tags.length < 12 && !tags.some((tag) => tag.toLocaleLowerCase() === pendingTag.toLocaleLowerCase())) tags.push(pendingTag);
+    change({ ...plan, exercises: [...plan.exercises, { id: crypto.randomUUID(), name, tags }] });
+    closeExerciseDialog();
   };
   const addWorkout = () => {
     const name = workoutName.trim();
@@ -252,11 +330,9 @@ export function Manage({ initial, history = { workouts: [] }, onBack, onOpenExer
                     {suggestedTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
                   </select>
                 </label>
-                <div className="inline-create">
-                  <input aria-label="New exercise name" placeholder="New exercise" maxLength={200} value={exerciseName} onChange={(event) => setExerciseName(event.target.value)}
-                    onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addExercise(); } }} />
-                  <IconButton icon="add" label="Add exercise" tone="primary" disabled={!exerciseName.trim()} onClick={addExercise} />
-                </div>
+                <button type="button" className="primary exercise-create-action" onClick={() => setExerciseDialogOpen(true)}>
+                  <Icon name="add" /> Add exercise
+                </button>
               </div>
 
               <div className="exercise-grid">
@@ -400,6 +476,19 @@ export function Manage({ initial, history = { workouts: [] }, onBack, onOpenExer
           )}
         </fieldset>
       </form>
+
+      {exerciseDialogOpen && (
+        <ExerciseCreateDialog
+          suggestions={suggestedTags}
+          name={exerciseName}
+          tags={exerciseTags}
+          onNameChange={setExerciseName}
+          onTagsChange={setExerciseTags}
+          onDraftChange={setExerciseTagDraft}
+          onCreate={addExercise}
+          onClose={closeExerciseDialog}
+        />
+      )}
 
       {historyTarget && (
         <HistoryPanel
